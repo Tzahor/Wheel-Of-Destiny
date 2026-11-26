@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.mp4
+.env*
+!.env.example
+test-results/
+
+.cloud-saves/
+qa/reference.jpg

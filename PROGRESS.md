@@ -1,0 +1,23 @@
+# Progress
+
+## Discovery
+An empty game workspace contained one local recording. CLI-Hub reported 8 of 10 game-development capabilities covered. Selected a TypeScript PWA with no runtime framework. Details of implementation and verified QA follow below.
+
+## Playable core
+Implemented thirteen creation stages, weighted road and linked outcome wheels, turn-based combat, a hidden dungeon foe, three chapter guardians, loot, resource management, faction reputation, contracts, a branching ending and prestige. The default character enters play immediately. Optional permadeath applies to custom characters.
+
+## Presentation and persistence
+Original castle landscape and four-panel character, enemy and treasure atlas are bundled locally. Created a responsive instrument, map and management dialogs, animated dice feedback, sound controls, versioned local slots and authenticated remote snapshots. Added a one-click Windows launcher. The full production build is present in dist/.
+
+## Quality milestone
+Strict build, twelve automated engine/integration tests, 200 seeded campaign simulations and the cross-browser suite passed. Tested real DOM input, wheel alignment, double-click protection, interrupted spins, mobile layout, offline play, save transfer and remote conflict detection. Fixed an ornamental ring intercepting clicks and a missing Web Audio constructor blocking WebKit. Test details appear in TESTING.md.
+
+## Remaining scope and next milestones
+1. Perform physical iPhone and Android PWA installation and real-network sync QA. A public HTTPS deployment and persistent server volume still require a hosting destination.
+2. Extend the three-region campaign with additional distinct regional art, named NPC dialogue, region-specific quests, additional factions and guardian-specific attack patterns. The current bosses share the telegraphed heavy-attack rhythm.
+3. Expand build variety beyond the current five base ancestries, four base classes, two prestige unlocks and three training tracks. Add multi-tier skill prerequisites, more spells, scroll consumables, additional status interactions and further endgame challenges.
+4. Extend the local single-process cloud server for larger deployments if needed. Sync uses private recovery codes. Account sign-in, multi-instance database storage and unattended conflict merging are outside this release.
+5. Add dedicated screen-reader and low-end device performance runs. The included sampler benchmark measures engine throughput only.
+
+## Reference and tooling
+CLI-Hub's game-development matrix preflight reported eight covered capabilities out of ten. CLI-Anything Shotcut identified the supplied 33,508,768-byte MP4 but lacked ffprobe on PATH. Playwright and Edge decoded the 171.6-second recording and captured four frames. The samples showed a fixed pointer, differently weighted wheels, narrative questions and successive outcome reveals. Instagram was unavailable. Browser automation, the strict TypeScript compiler, Vite, original image generation and native Web Audio supplied the remaining production tools.
