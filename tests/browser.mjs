@@ -56,11 +56,8 @@ try {
   await p.locator("#dial").waitFor();
   await p.screenshot({ path: "qa/desktop.png", fullPage: true });
   await click("open:Probabilities");
-  assert.match(await p.locator("dialog").innerText(), /25%/);
+  assert.match(await p.locator("dialog").innerText(), /Dragon/);
   await click("close");
-  await click("open:Travel stance");
-  await click("route:Bold");
-  assert.equal((await state()).route, "Bold");
   await click("spin");
   await p.getByRole("heading", { name: "Wheel result" }).waitFor();
   assert.equal((await state()).spins, 1);
@@ -109,12 +106,18 @@ try {
   await click("slot:2", m);
   await m.locator("#name").fill("Lark");
   await click("create", m);
-  for (let i = 0; i < 13; i++) {
+  while ((await state(m)).phase === "creation") {
     await click("spin", m);
     await click("close", m);
   }
   assert.equal((await state(m)).phase, "road");
   assert.equal((await state(m)).traits.length, 13);
+  const creationSpins = (await state(m)).spins;
+  await click("menu", m);
+  await click("open:Ranking ladder", m);
+  await click("rank", m);
+  assert.match(await m.locator("dialog").innerText(), /Lark/);
+  await click("close", m);
   await m.evaluate(() => navigator.serviceWorker.ready);
   await m.reload();
   await m.waitForFunction(() => !!navigator.serviceWorker.controller);
@@ -123,7 +126,7 @@ try {
   await m.locator("#dial").waitFor();
   await click("spin", m);
   await click("close", m);
-  assert.equal((await state(m)).spins, 14);
+  assert.equal((await state(m)).spins, creationSpins + 1);
   const first = await fetch(url + "/api/saves/1", {
     headers: { Authorization: "Bearer " + code },
   }).then((r) => r.json());
@@ -171,6 +174,10 @@ try {
     await click("spin", campaign);
     await click("close", campaign);
   }
+  await campaign.evaluate(() => (Math.random = () => 0));
+  while ((await state(campaign)).phase === "creation") await turn();
+  await click("open:Travel stance", campaign);
+  await click("route:Bold", campaign);
   for (let chapter = 0; chapter < 3; chapter++) {
     await campaign.evaluate(() => (Math.random = () => 0));
     for (let step = 0; step < 4; step++) {
@@ -212,7 +219,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    "PASS desktop and mobile layouts, saved spin, route selection, thirteen creation spins, offline reload and play, authenticated cross-context restore, stale-write rejection, browser errors.",
+    "PASS desktop and mobile layouts, saved spin, route selection, branching creation and ranking ladder, offline reload and play, authenticated cross-context restore, stale-write rejection, browser errors.",
   );
 } finally {
   await browser?.close();

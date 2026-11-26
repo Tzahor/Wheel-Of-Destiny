@@ -21,3 +21,6 @@ Strict build, twelve automated engine/integration tests, 200 seeded campaign sim
 
 ## Reference and tooling
 CLI-Hub's game-development matrix preflight reported eight covered capabilities out of ten. CLI-Anything Shotcut identified the supplied 33,508,768-byte MP4 but lacked ffprobe on PATH. Playwright and Edge decoded the 171.6-second recording and captured four frames. The samples showed a fixed pointer, differently weighted wheels, narrative questions and successive outcome reveals. Instagram was unavailable. Browser automation, the strict TypeScript compiler, Vite, original image generation and native Web Audio supplied the remaining production tools.
+
+## Race-first character update
+Added 24 playable races and radial wheel labels. New builds roll fate, power count, unique powers with individual strength and control, weakness, five core ratings, and weapon ownership. The final roll grants a weapon type or fist mastery. A persistent local ranking ladder holds independent snapshots across slots and prestige runs. Existing played characters retain their progress. Fourteen engine tests and browser checks cover creation, combat, local ranking, save transfer and offline play.

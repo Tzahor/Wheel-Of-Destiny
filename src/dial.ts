@@ -37,16 +37,20 @@ export function dial(items: Outcome[], angle: number) {
         '" stroke="#be9e62" stroke-width="1.6"/><path d="' +
         arc +
         '" fill="url(#shade)"/>' +
-        (end - start > 14
+        (end - start > 4
           ? '<g transform="translate(' +
             x +
             " " +
             y +
             ") rotate(" +
-            (mid > 90 && mid < 270 ? mid - 180 : mid) +
-            ')"><g transform="translate(-14 -24)" color="#eee1bd">' +
-            icon(item.icon, 28) +
-            '</g><text y="20" text-anchor="middle" fill="#f7eacb" font-size="' +
+            (mid > 180 ? mid - 270 : mid - 90) +
+            ')">' +
+            (end - start > 24
+              ? '<g transform="translate(-12 -32)" color="#eee1bd">' +
+                icon(item.icon, 24) +
+                "</g>"
+              : "") +
+            '<text y="4" text-anchor="middle" fill="#f7eacb" font-size="' +
             (item.name.length > 10 ? 10 : 13) +
             '" font-family="Georgia" letter-spacing=".4">' +
             item.name +

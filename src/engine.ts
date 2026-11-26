@@ -1,3 +1,13 @@
+import {
+  originWheel,
+  steps,
+  record,
+  rolledStats,
+  destiny,
+  favor,
+  powers,
+  racialBonus,
+} from "./origin.ts";
 import { receive, affix } from "./inventory.ts";
 import {
   threadWheel,
@@ -29,6 +39,9 @@ export type Phase =
   | "dead";
 export interface State {
   version: 1;
+  characterId: string;
+  origin: boolean;
+  rolls: string[];
   name: string;
   phase: Phase;
   stage: number;
@@ -77,9 +90,14 @@ export interface State {
   enchanted: boolean;
   visited: string[];
 }
-export function fresh(name = "Alden", creation = false, prestige = 0): State {
+export function fresh(name = "Alden", creation = true, prestige = 0): State {
   return {
     version: 1,
+    characterId: Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
+      n.toString(16).padStart(2, "0"),
+    ).join(""),
+    origin: creation,
+    rolls: [],
     name,
     phase: creation ? "creation" : "road",
     stage: creation ? 0 : 13,
@@ -169,6 +187,7 @@ export const gear = (s: State) =>
 export function wheel(s: State): Outcome[] {
   if (s.phase === "thread") return threadWheel(s.event);
   if (s.phase === "creation") {
+    if (s.origin) return originWheel(s.rolls);
     const [label, ...base] = stages[s.stage];
     const names = [...base];
     if (s.prestige && label === "Race") names.push("Celestial");
@@ -207,6 +226,7 @@ export function wheel(s: State): Outcome[] {
         rarity: tiers[i],
         weight:
           weights[i] *
+          favor(destiny(s.rolls), i / 3 - 1) *
           (1 + (i * (attributes(s).luck + s.level + gear(s))) / 25),
       }))
       .filter((x) => !s.bag.includes(x.name));
@@ -215,24 +235,25 @@ export function wheel(s: State): Outcome[] {
   return paths.map((p, i) => ({
     ...p,
     weight:
-      p.weight +
-      ([1, 2, 5].includes(i)
-        ? s.spins
-          ? attributes(s).luck + gear(s)
-          : 0
-        : 0) +
-      (i === 3
-        ? s.route === "Bold"
-          ? 20
-          : s.route === "Cautious"
-            ? -12
+      favor(destiny(s.rolls), i === 3 ? -1 : [1, 2, 4].includes(i) ? 1 : 0) *
+      (p.weight +
+        ([1, 2, 5].includes(i)
+          ? s.spins
+            ? attributes(s).luck + gear(s)
             : 0
-        : 0) +
-      (i === 4 && s.hp < s.maxHp / 2 ? 8 : 0) +
-      (i === 0 ? s.rep : 0) +
-      (i === 5 && s.weather === "Falling stars" ? 10 : 0) -
-      (i === 4 && s.weather === "Long winter" ? 5 : 0) +
-      (i === 3 ? s.curse : 0),
+          : 0) +
+        (i === 3
+          ? s.route === "Bold"
+            ? 20
+            : s.route === "Cautious"
+              ? -12
+              : 0
+          : 0) +
+        (i === 4 && s.hp < s.maxHp / 2 ? 8 : 0) +
+        (i === 0 ? s.rep : 0) +
+        (i === 5 && s.weather === "Falling stars" ? 10 : 0) -
+        (i === 4 && s.weather === "Long winter" ? 5 : 0) +
+        (i === 3 ? s.curse : 0)),
   }));
 }
 function advance(s: State) {
@@ -258,6 +279,38 @@ export function resolve(s: State, name: string, random = Math.random) {
     return;
   }
   if (s.phase === "creation") {
+    if (s.origin) {
+      s.rolls.push(name);
+      if (s.rolls.length === 1) log(s, name + " � " + racialBonus(name));
+      if (s.rolls.length === steps(s.rolls).length) {
+        const r = record(s.rolls);
+        const chosen = powers(s.rolls);
+        s.traits = [
+          r.Race,
+          "",
+          "Wayfarer",
+          "",
+          "",
+          "",
+          "",
+          r["Weapon type"] || "Unarmed",
+          "Travel clothes",
+          chosen[0]?.name || "",
+          "",
+          "",
+          "Watchtower",
+        ];
+        s.stage = 13;
+        s.phase = "road";
+        s.maxHp += 2 * rolledStats(s.rolls).durability;
+        s.hp = s.maxHp;
+        log(
+          s,
+          "Your character is ready. Save a snapshot in the ranking ladder.",
+        );
+      }
+      return;
+    }
     s.traits.push(name);
     s.stage++;
     if (s.stage === stages.length) {
@@ -403,6 +456,11 @@ export function choose(s: State, id: string, random = Math.random) {
   log(s, choices(s).find((x) => x[0] === id)![1] + (msg ? " · " + msg : ""));
   advance(s);
 }
+export function powerCost(s: State, control = 0) {
+  return (
+    3 + (s.rolls.includes("Arcane drain") ? 1 : 0) - (control >= 4 ? 1 : 0)
+  );
+}
 export function fight(s: State, action: string, random = Math.random) {
   if (s.phase !== "fight") throw Error("No active battle");
   const stats = attributes(s);
@@ -412,6 +470,7 @@ export function fight(s: State, action: string, random = Math.random) {
   let report = "";
   if (action === "strike" || action === "magic") {
     const magic = action === "magic";
+    if (magic && s.origin && !s.traits[9]) throw Error("No power learned.");
     if (magic && s.mana < 3) throw Error("You need 3 mana.");
     if (magic) s.mana -= 3;
     const bonus = magic ? stats.magic : stats.attack;
@@ -443,17 +502,33 @@ export function fight(s: State, action: string, random = Math.random) {
       " dealt";
     if (magic && damage) s.burn = 2;
     if (affix(s) === "Bloodbound") s.hp = Math.max(1, s.hp - 2);
-  } else if (action === "skill") {
-    if (s.cooldown || s.mana < 3)
-      throw Error("Ability is recovering or needs 3 mana.");
-    s.cooldown = 4;
-    s.mana -= 3;
-    if (s.traits.includes("Spirit wolf")) s.summon = 3;
-    else if (s.traits.includes("Frost bind")) guard = 8;
-    else s.burn = 3;
-    const roll = die(12, stats.magic, 0, random);
+  } else if (action === "skill" || action.startsWith("gift-")) {
+    const bound = action.startsWith("gift-")
+      ? powers(s.rolls)[Number(action.slice(5))]
+      : undefined;
+    if (action.startsWith("gift-") && !bound) throw Error("Unknown power.");
+    const ability = bound?.name || s.traits[9];
+    if (!ability) throw Error("No power learned.");
+    const cost = powerCost(s, bound?.control);
+    if (s.cooldown || s.mana < cost)
+      throw Error("Ability is recovering or needs " + cost + " mana.");
+    s.cooldown = bound ? Math.max(2, 5 - Math.floor(bound.control / 2)) : 4;
+    s.mana -= cost;
+    if (ability === "Spirit wolf") s.summon = 3;
+    else if (ability === "Frost bind") guard = 8;
+    else if (ability === "Iron skin") guard = 12;
+    else if (ability === "Life siphon") s.hp = Math.min(s.maxHp, s.hp + 5);
+    else if (ability === "Ember lance") s.burn = 3;
+    const roll = die(
+      12,
+      stats.magic +
+        (bound?.strength || 0) +
+        (ability === "Thunderclap" ? 4 : 0),
+      0,
+      random,
+    );
     damage = roll.total;
-    report = (s.traits[9] || "Ember lance") + " · " + roll.text;
+    report = ability + " · " + roll.text;
   } else if (action === "dodge") {
     if (s.stamina < 3) throw Error("Dodging needs 3 stamina.");
     s.stamina -= 3;

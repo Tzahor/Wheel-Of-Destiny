@@ -1,10 +1,17 @@
+import { validOrigin } from "./origin.ts";
 import { affixes } from "./inventory.ts";
 import { fresh, type State } from "./engine.ts";
 import { stages, relics, routeNames, regions } from "./content.ts";
 export function validate(data: unknown): State {
   if (!data || typeof data !== "object") throw Error("Invalid save file.");
-  const s = data as State;
   const shape = fresh();
+  const legacy =
+    !("characterId" in data) && !("origin" in data) && !("rolls" in data);
+  const s = (
+    legacy
+      ? { ...data, characterId: shape.characterId, origin: false, rolls: [] }
+      : data
+  ) as State;
   for (const k of Object.keys(shape) as (keyof State)[]) {
     const v = s[k];
     if (
@@ -29,6 +36,10 @@ export function validate(data: unknown): State {
         "World Event",
         "Evolution",
       ].includes(s.event)) ||
+    !/^[a-f0-9]{32}$/.test(s.characterId) ||
+    (s.origin
+      ? !validOrigin(s.rolls, s.phase !== "creation")
+      : s.rolls.length !== 0) ||
     s.affixes.length !== s.bag.length ||
     s.affixes.some((a) => !affixes.includes(a)) ||
     s.stamina > 10 ||
@@ -64,6 +75,18 @@ export function validate(data: unknown): State {
     (s.phase === "fight" && (!s.foe || !s.enemyHp || s.enemyHp > s.enemyMax))
   )
     throw Error("Incompatible or damaged save.");
+  if (legacy && s.phase === "creation" && s.stage === 0) s.origin = true;
+  if (
+    legacy &&
+    s.spins === 0 &&
+    s.phase === "road" &&
+    s.name === "Alden" &&
+    s.level === 1 &&
+    s.gold === 25 &&
+    !s.upgrades &&
+    !s.log.slice(1).length
+  )
+    return shape;
   return Object.fromEntries(
     Object.keys(shape).map((k) => [k, s[k as keyof State]]),
   ) as unknown as State;
@@ -77,7 +100,10 @@ export function read(
   const value = store.getItem(k);
   if (!value) return null;
   try {
-    return validate(JSON.parse(value));
+    const raw = JSON.parse(value);
+    const loaded = validate(raw);
+    if (!raw.characterId) store.setItem(k, JSON.stringify(loaded));
+    return loaded;
   } catch {
     const backup = store.getItem(k + "-bak");
     if (!backup) throw Error("Save damaged. Import a backup in Save slots.");

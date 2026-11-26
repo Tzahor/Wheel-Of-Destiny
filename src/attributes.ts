@@ -1,3 +1,4 @@
+import { rolledStats } from "./origin.ts";
 import { affix, setBonus } from "./inventory.ts";
 import type { State } from "./engine.ts";
 export function attributes(s: State) {
@@ -32,6 +33,42 @@ export function attributes(s: State) {
     s.luck +
     (affix(s) === "Fortunate" ? 2 : 0) +
     has("Lucky", "Fortune", "River ford");
+  if (s.origin) {
+    const r = rolledStats(s.rolls),
+      weapon = s.traits[7];
+    return {
+      strength: r.strength,
+      intelligence: r.intelligence,
+      speed: r.speed,
+      durability: r.durability,
+      combatMastery: r.mastery,
+      dexterity: r.speed,
+      constitution: r.durability,
+      wisdom: 10 + r.intelligence,
+      charisma: 10,
+      luck: s.luck + (affix(s) === "Fortunate" ? 2 : 0),
+      armor:
+        s.wards +
+        Math.floor(r.durability / 3) +
+        (affix(s) === "Warded" ? 2 : 0),
+      attack:
+        s.power +
+        r.strength +
+        r.mastery +
+        (weapon === "Unarmed"
+          ? r.fist
+          : weapon === "Iron glaive"
+            ? 2
+            : weapon === "Moonblade"
+              ? 1
+              : 0),
+      magic: s.power + r.intelligence + (weapon === "Star wand" ? 2 : 0),
+      critical: 1 + Number(weapon === "Moonblade"),
+      criticalDamage: 2,
+      dodge: 3 + r.speed + Number(weapon === "Ash bow"),
+      resistance: Math.floor(r.durability / 4),
+    };
+  }
   return {
     strength,
     dexterity,

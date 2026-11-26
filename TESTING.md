@@ -4,13 +4,15 @@ Use Node.js 24+ and run `npm ci`, `npm test`, `npm run build`, then `npm run tes
 
 ## Executed on Windows
 - TypeScript strict checking and Vite production build passed.
-- Twelve Node tests passed. Coverage includes seven die types, advantage/disadvantage, normalized wedges and boundary landings, 100,000 seeded draws, a three-second sampling budget, conditional odds, character creation, guardians, progression, side wheels, crafting, selling, affixes, save validation and backup recovery.
+- Fourteen Node tests passed. Coverage includes seven die types, advantage/disadvantage, normalized wedges and boundary landings, 100,000 seeded draws, a three-second sampling budget, conditional odds, character creation, guardians, progression, side wheels, crafting, selling, affixes, save validation and backup recovery.
 - Two hundred seeded campaigns reached the ending with validated state after each transition. This checks state consistency under one simple training and combat policy. It does not measure player enjoyment or difficulty across all builds.
 - Playwright drove Edge at 1440 × 960 and a 390 × 844 touch viewport. It inspected the actual SVG wedge under the pointer, attempted duplicate spins, reloaded during animation, exported and reimported JSON, and verified persistence.
 - A separate browser context restored a cloud snapshot. The server rejected a stale remote write with HTTP 409.
-- A mobile context completed all thirteen creation stages and spun again after reloading the production PWA offline.
+- A mobile context completed the branching creation sequence, saved the character to the local ranking ladder, and spun again after reloading the production PWA offline.
 - Browser controls completed all three chapters and began prestige. Firefox and WebKit each passed a spin, viewport-fit and save-reload smoke test. No unexpected errors were captured by the configured browser error checks.
 - Desktop and mobile screenshots are in qa/desktop.png and qa/mobile.png. Visual review led to more readable lower-wheel labels. The decorative ring no longer intercepts input. Missing Web Audio support no longer breaks the reveal.
+
+Creation coverage includes every power count from zero to four on both weapon branches, distinct power selection, racial bonuses, opposed fate probabilities, legacy save migration, ladder identity and per-power combat effects.
 
 ## Coverage still open
 Physical Android and iOS installation, device audio output, screen-reader navigation, real network handoff between devices, production hosting and sustained performance on low-end phones require separate verification. The desktop/mobile screenshots are browser-emulated viewports. Firefox and WebKit received smoke coverage. The full campaign UI test ran in Edge.

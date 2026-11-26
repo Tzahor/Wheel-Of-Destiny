@@ -1,3 +1,6 @@
+import { steps, record, powers, originWheel } from "../src/origin.ts";
+import { attributes } from "../src/attributes.ts";
+import { register, rankings } from "../src/ladder.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { manage, receive, affix } from "../src/inventory.ts";
@@ -20,7 +23,7 @@ test("normalized wedges, boundaries and pointer landing", () => {
   for (const set of [
     paths,
     [paths[0]],
-    wheel({ ...fresh(), phase: "loot", luck: 200 }),
+    wheel({ ...fresh("Alden", false), phase: "loot", luck: 200 }),
   ]) {
     const parts = spans(set);
     assert.ok(Math.abs(parts.at(-1).end - 360) < 1e-8);
@@ -55,19 +58,61 @@ test("all dice include endpoints, modifiers and advantage", () => {
     assert.equal(die(20, 0, adv, () => rolls.shift()).raw, adv > 0 ? 19 : 3);
   }
 });
-test("creation advances through thirteen wheels and prestige reveals a class", () => {
-  const s = fresh("Lark", true, 1);
-  for (let i = 0; i < stages.length; i++) {
-    const opts = wheel(s);
-    if (i === 2) assert.ok(opts.some((o) => o.name === "Starseer"));
-    resolve(s, opts[0].name);
-    validate(s);
-  }
-  assert.equal(s.phase, "road");
-  assert.equal(s.traits.length, 13);
+test("race-first creation branches for every count and equipment path", () => {
+  for (let count = 0; count <= 4; count++)
+    for (const weapon of ["Yes", "No"]) {
+      const s = fresh();
+      assert.equal(s.phase, "creation");
+      assert.ok(wheel(s).length >= 20);
+      for (let i = 0; s.phase === "creation"; i++) {
+        const stage = steps(s.rolls)[i],
+          opts = wheel(s);
+        const value =
+          i === 0
+            ? "Dragon"
+            : stage === "Power count"
+              ? String(count)
+              : stage === "Weapon"
+                ? weapon
+                : opts[0].name;
+        resolve(s, value);
+        validate(s);
+      }
+      const r = record(s.rolls);
+      assert.equal(powers(s.rolls).length, count);
+      assert.equal(new Set(powers(s.rolls).map((p) => p.name)).size, count);
+      assert.equal("Fist mastery" in r, weapon === "No");
+      assert.equal("Weapon type" in r, weapon === "Yes");
+      assert.equal(attributes(s).strength, Number(r.Strength) + 3);
+    }
+});
+test("fate shifts probabilities in both directions and ladder snapshots persist separately", () => {
+  const best = originWheel(["Human", "Destined"]),
+    worst = originWheel(["Human", "Cursed"]);
+  assert.ok(
+    best[4].weight > worst[4].weight && best[0].weight < worst[0].weight,
+  );
+  const map = new Map(),
+    store = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => map.set(k, v),
+    };
+  const a = fresh("Same name", false),
+    b = fresh("Same name", false);
+  register(a, store);
+  b.wins = 9;
+  register(b, store);
+  register(b, store);
+  assert.equal(rankings(store).length, 2);
+  assert.equal(rankings(store)[0].characterId, b.characterId);
+  assert.throws(() => register(fresh(), store));
+  const { origin, rolls, characterId, ...old } = a;
+  old.spins = 7;
+  assert.equal(validate(old).spins, 7);
+  assert.equal(validate({ ...old, name: "Alden", spins: 0 }).phase, "creation");
 });
 test("route, health and fortune change exploration odds", () => {
-  const s = fresh();
+  const s = fresh("Alden", false);
   const base = wheel(s);
   s.route = "Bold";
   s.hp = 1;
@@ -77,7 +122,7 @@ test("route, health and fortune change exploration odds", () => {
   for (const i of [1, 2, 3, 4]) assert.ok(alt[i].weight > base[i].weight);
 });
 test("inventory loot is unique and progression spends points once", () => {
-  const s = fresh();
+  const s = fresh("Alden", false);
   resolve(s, "Treasure");
   resolve(s, "Moonsteel edge");
   assert.equal(s.equipped, "Moonsteel edge");
@@ -89,7 +134,7 @@ test("inventory loot is unique and progression spends points once", () => {
   assert.throws(() => resolve(s, "Moonsteel edge"));
 });
 test("guard, critical failure, magic cost and death", () => {
-  const s = fresh();
+  const s = fresh("Alden", false);
   resolve(s, "Battle");
   resolve(s, wheel(s)[0].name);
   fight(s, "guard", () => 0);
@@ -100,7 +145,7 @@ test("guard, critical failure, magic cost and death", () => {
   fight(s, "magic", () => 0.99);
   assert.equal(s.mana, 9);
   const doomed = {
-    ...fresh(),
+    ...fresh("Alden", false),
     phase: "fight",
     foe: "Hound",
     enemyHp: 99,
@@ -112,7 +157,7 @@ test("guard, critical failure, magic cost and death", () => {
   assert.equal(doomed.phase, "dead");
 });
 test("three region campaign resolves to an ending and changes pilgrim reputation", () => {
-  const s = fresh();
+  const s = fresh("Alden", false);
   for (let chapter = 0; chapter < 3; chapter++) {
     for (let i = 0; i < 4; i++) {
       resolve(s, "Encounter");
@@ -133,7 +178,7 @@ test("versioned slots, corrupted primary recovery and invalid import rejection",
       getItem: (k) => map.get(k) ?? null,
       setItem: (k, v) => map.set(k, v),
     };
-  const s = fresh();
+  const s = fresh("Alden", false);
   save(1, s, store);
   s.gold = 99;
   save(1, s, store);
@@ -150,7 +195,7 @@ test("versioned slots, corrupted primary recovery and invalid import rejection",
     assert.throws(() => validate(bad));
 });
 test("contracts pay once and all side wheels are reachable through choices", () => {
-  const s = fresh();
+  const s = fresh("Alden", false);
   resolve(s, "Encounter");
   choose(s, "contract");
   resolve(s, "Pilgrim escort");
@@ -164,7 +209,7 @@ test("contracts pay once and all side wheels are reachable through choices", () 
     ["Omen", "curse", "Blood price"],
     ["Discovery", "dungeon", "Crystal stair"],
   ]) {
-    const t = fresh();
+    const t = fresh("Alden", false);
     resolve(t, event);
     choose(t, action);
     resolve(t, outcome);
@@ -176,7 +221,7 @@ test("contracts pay once and all side wheels are reachable through choices", () 
     assert.equal(t.phase, "road");
     validate(t);
   }
-  const t = fresh();
+  const t = fresh("Alden", false);
   resolve(t, "Discovery");
   choose(t, "dungeon");
   resolve(t, "Sealed ossuary");
@@ -184,7 +229,7 @@ test("contracts pay once and all side wheels are reachable through choices", () 
   assert.equal(t.phase, "fight");
 });
 test("item affixes, requirements, crafting, sale and enchantment", () => {
-  const s = fresh();
+  const s = fresh("Alden", false);
   receive(s, "Dawnstar", () => 0.99);
   assert.equal(s.equipped, "");
   assert.throws(() => manage(s, "equip", "Dawnstar"));
@@ -205,7 +250,7 @@ test("item affixes, requirements, crafting, sale and enchantment", () => {
 test("200 seeded expeditions maintain valid saves and reach their endings", () => {
   for (let run = 1; run <= 200; run++) {
     const rng = generator(run),
-      s = fresh();
+      s = fresh("Alden", false);
     for (let turn = 0; turn < 700 && s.phase !== "ending"; turn++) {
       if (s.phase === "choice") {
         const menu = {
@@ -235,4 +280,19 @@ test("200 seeded expeditions maintain valid saves and reach their endings", () =
     }
     assert.equal(s.phase, "ending", "seed " + run);
   }
+});
+
+test("each bound power uses its own strength, control, mana cost and combat log", () => {
+  const s=fresh("Sola");
+  const build=["Human","Balanced","2","Frost bind","1","1","Thunderclap","5","5","Arcane drain","2","2","2","2","2","No","4"];
+  for(const outcome of build)resolve(s,outcome);
+  resolve(s,"Battle");resolve(s,wheel(s)[0].name);
+  s.enemyHp=s.enemyMax=100;
+  const first=structuredClone(s),second=structuredClone(s);
+  fight(first,"gift-0",()=>0);fight(second,"gift-1",()=>0);
+  assert.equal(first.mana,8);assert.equal(second.mana,9);
+  assert.ok(second.cooldown<first.cooldown);
+  assert.equal(first.enemyHp-second.enemyHp,8);
+  assert.ok(second.log.some(line=>line.includes("Thunderclap")));
+  assert.equal(attributes(s).intelligence,3);
 });

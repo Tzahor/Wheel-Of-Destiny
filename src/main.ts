@@ -1,3 +1,6 @@
+import { rankings, register, score } from "./ladder.ts";
+import { steps, record, powers, racialBonus } from "./origin.ts";
+import { powerCost } from "./engine.ts";
 import { affix, requiredLevel, manage, setBonus } from "./inventory.ts";
 import { attributes } from "./attributes.ts";
 import "./style.css";
@@ -82,7 +85,12 @@ const navGroups = [
     ["Inventory", "bag"],
     ["Skill tree", "tree"],
   ],
-  ["Archives", ["Achievements", "trophy"], ["Bestiary", "book"]],
+  [
+    "Archives",
+    ["Ranking ladder", "trophy"],
+    ["Achievements", "trophy"],
+    ["Bestiary", "book"],
+  ],
 ] as const;
 function btn(label: string, act: string, cls = "quiet", extra = "") {
   return (
@@ -177,7 +185,8 @@ const title = () =>
   s.phase === "thread"
     ? s.event + " Wheel"
     : s.phase === "creation"
-      ? stages[s.stage][0] + " Wheel"
+      ? (s.origin ? steps(s.rolls)[s.rolls.length] : stages[s.stage][0]) +
+        " Wheel"
       : s.phase === "loot"
         ? "The Treasure Wheel"
         : s.phase === "enemy"
@@ -217,7 +226,7 @@ function rail() {
     '</div><div class="identity"><div class="portrait"></div><div><h3>' +
     esc(s.name) +
     "</h3><p>" +
-    esc(s.traits[0] || "Unknown") +
+    esc(s.rolls[0] || s.traits[0] || "Unknown") +
     " " +
     esc(s.traits[2] || "traveler") +
     "</p><small>Level " +
@@ -264,7 +273,14 @@ function wheelCard() {
     (s.phase === "road"
       ? "Spin to discover what waits beyond the mist."
       : s.phase === "creation"
-        ? "Weave thread " + (s.stage + 1) + " of 13 into your character."
+        ? s.origin
+          ? s.rolls.length
+            ? "Roll " +
+              (s.rolls.length + 1) +
+              " · " +
+              steps(s.rolls)[s.rolls.length]
+            : "Roll your ancestry. Each race grants its own attribute bonuses."
+          : "Weave thread " + (s.stage + 1) + " of 13 into your character."
         : s.phase === "thread"
           ? "Spin to discover how this thread unfolds."
           : "Let the wheel reveal your " +
@@ -326,12 +342,17 @@ function encounterCard() {
       stat("Enemy health", s.enemyHp, s.enemyMax, "red", "shield") +
       [
         ["strike", "Strike · D6"],
-        ["magic", "Cast · 3 mana"],
-        [
-          "skill",
-          (s.traits[9] || "Ember lance") +
-            (s.cooldown ? " · " + s.cooldown + " turns" : " · 3 mana"),
-        ],
+        ...(!s.origin || s.traits[9] ? [["magic", "Cast · 3 mana"]] : []),
+        ...powers(s.rolls).map((p, i) => [
+          "gift-" + i,
+          p.name +
+            (s.cooldown
+              ? " · " + s.cooldown + " turns"
+              : " · " + powerCost(s, p.control) + " mana"),
+        ]),
+        ...(s.traits[9] && !powers(s.rolls).some((p) => p.name === s.traits[9])
+          ? [["skill", s.traits[9] + " · " + powerCost(s) + " mana"]]
+          : []),
         ["guard", "Guard · +4 mana"],
         ["dodge", "Dodge · " + s.stamina + " stamina"],
         ["potion", "Heal · " + s.potions + " potions"],
@@ -342,7 +363,13 @@ function encounterCard() {
             "fight:" + id,
             "quiet",
             (id === "magic" && s.mana < 3) ||
-              (id === "skill" && (s.cooldown > 0 || s.mana < 3)) ||
+              ((id === "skill" || id.startsWith("gift-")) &&
+                (s.cooldown > 0 ||
+                  s.mana <
+                    powerCost(
+                      s,
+                      id.startsWith("gift-") ? powers(s.rolls)[Number(id.slice(5))]?.control : undefined,
+                    ))) ||
               (id === "dodge" && s.stamina < 3) ||
               (id === "potion" && !s.potions)
               ? "disabled"
@@ -493,7 +520,46 @@ function show(page: string) {
         )
         .join("") +
       row("Stamina", s.stamina + " / 10") +
-      s.traits.map((t, i) => row(stages[i][0], esc(t))).join("");
+      (s.origin
+        ? Object.entries(record(s.rolls))
+            .map(([k, v]) => row(k, esc(v)))
+            .join("") +
+          (s.rolls[0] ? row("Racial advantages", racialBonus(s.rolls[0])) : "")
+        : s.traits.map((t, i) => row(stages[i][0], esc(t))).join("")) +
+      btn("Ranking ladder", "open:Ranking ladder");
+  } else if (page === "Ranking ladder") {
+    const list = rankings();
+    body =
+      "<p>Save a snapshot after creation. Rankings on this device count combat stats, health, power ratings, levels, victories, seals and prestige.</p>" +
+      btn(
+        list.some((x) => x.characterId === s.characterId)
+          ? "Update character snapshot"
+          : "Save character to ladder",
+        "rank",
+        "primary",
+        s.phase === "creation" ? "disabled" : "",
+      ) +
+      (list.length
+        ? list
+            .map(
+              (entry, i) =>
+                "<details><summary>" +
+                row(
+                  "#" + (i + 1) + " · " + esc(entry.name),
+                  score(entry) + " pts",
+                ) +
+                "</summary>" +
+                row("Race", esc(entry.rolls[0] || entry.traits[0])) +
+                row("Level", String(entry.level)) +
+                (entry.origin
+                  ? Object.entries(record(entry.rolls))
+                      .map(([k, v]) => row(k, esc(v)))
+                      .join("")
+                  : row("Class", esc(entry.traits[2]))) +
+                "</details>",
+            )
+            .join("")
+        : "<p>No characters ranked yet.</p>");
   } else if (page === "Inventory" || page === "Equipment") {
     body =
       btn(
@@ -799,6 +865,12 @@ let targetSlot = 1,
 async function act(a: string) {
   if (busy) return;
   const [cmd, arg] = a.split(":");
+  if (cmd === "rank") {
+    register(s);
+    show("Ranking ladder");
+    flash("Character snapshot saved.");
+    return;
+  }
   if (cmd === "spin") {
     await spin();
     return;

@@ -1,5 +1,5 @@
 # Wheel of Destiny
-An English-language fantasy RPG about a wayfarer carrying three ember seals to a failing beacon. The opening chapter is playable immediately as Alden, a human ranger.
+An English-language fantasy RPG about a wayfarer carrying three ember seals to a failing beacon. Every new character opens on the Race Wheel. Roll one of 24 ancestries, then build your character before entering the March.
 
 ## Play on Windows
 Double-click **Play Wheel of Destiny.cmd** in this folder. The launcher opens the local game in your default browser. Keep its terminal window open while playing. This workspace already contains the built game. A fresh source checkout requires Node.js 24 or newer and an internet connection for the first dependency install.
@@ -25,3 +25,6 @@ Keep the same URL and browser profile for local play. Clearing site data erases 
 ## Project notes
 See GAME_DESIGN.md for mechanics, ARCHITECTURE.md for extension points, TESTING.md for reproducible checks, and PROGRESS.md for remaining work. Original generated illustrations and hand-authored instrument graphics are bundled in public/assets. The local inspiration recording stays outside the release.
 
+
+## Ranking ladder
+Open **Archives → Ranking ladder → Save character to ladder** after creation. Saving again updates that character’s snapshot. The ladder is stored in this browser independently of the three playable slots. Expand an entry to inspect its rolls.
