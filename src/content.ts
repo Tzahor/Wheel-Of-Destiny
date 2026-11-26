@@ -2,6 +2,7 @@ export type Rarity =
   "Common" | "Uncommon" | "Rare" | "Epic" | "Legendary" | "Mythic" | "Divine";
 export interface Outcome {
   name: string;
+  label?: string;
   weight: number;
   icon: string;
   color: string;
@@ -98,6 +99,26 @@ export const regions = [
     story:
       "Bring the last ember to the beacon before the kingdom falls silent.",
     clue: "An empty throne waits beneath the Last Beacon.",
+  },
+  {
+    name: "The Salt Reliquary",
+    short: "Salt Reliquary",
+    roman: "IV",
+    landmark: "The Drowned Altar",
+    enemy: "Brinecaller",
+    boss: "The Salt Oracle",
+    story: "The tide recedes to reveal a staircase paved with drowned stars.",
+    clue: "A voice still speaks through the salt-encrusted altar.",
+  },
+  {
+    name: "The Starless Reach",
+    short: "Starless Reach",
+    roman: "V",
+    landmark: "The Hollow Gate",
+    enemy: "Night Shepherd",
+    boss: "The Gate Eater",
+    story: "The fifth seal lies at the threshold of an unlit sky.",
+    clue: "Five fallen bosses draw the Sovereign of Ash onto the road.",
   },
 ];
 export const stages = [

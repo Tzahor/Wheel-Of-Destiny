@@ -34,6 +34,11 @@ export function catalog() {
   const s = fresh("Reference", false);
   s.luck = 0;
   add("Adventure", "Exploration", wheel(s));
+  add(
+    "Adventure",
+    "Exploration · five bosses defeated",
+    wheel({ ...s, bossesDefeated: 5 }),
+  );
   add("Adventure", "Treasure", wheel({ ...s, phase: "loot" }));
   add(
     "Adventure",

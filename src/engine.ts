@@ -27,7 +27,7 @@ import {
   type Outcome,
   type Route,
 } from "./content.ts";
-import { die } from "./wheel.ts";
+import { die,withMinimumOdds } from "./wheel.ts";
 export type Phase =
   | "road"
   | "creation"
@@ -63,6 +63,7 @@ export interface State {
   steps: number;
   spins: number;
   wins: number;
+  bossesDefeated: number;
   prestige: number;
   rep: number;
   route: Route;
@@ -135,6 +136,7 @@ export function fresh(name = "Alden", creation = true, prestige = 0): State {
     steps: 0,
     spins: 0,
     wins: 0,
+    bossesDefeated: 0,
     prestige,
     rep: 0,
     route: "Balanced",
@@ -163,6 +165,14 @@ export function fresh(name = "Alden", creation = true, prestige = 0): State {
     enchanted: false,
     visited: [],
   };
+}
+export const finalBoss = "Sovereign of Ash";
+export function isBoss(name: string) {
+  return (
+    name === finalBoss ||
+    name === "Keeper of Teeth" ||
+    regions.some((r) => r.boss === name)
+  );
 }
 export const region = (s: State) => regions[s.region];
 export function log(s: State, message: string) {
@@ -231,9 +241,9 @@ export function wheel(s: State): Outcome[] {
           (1 + (i * (attributes(s).luck + s.level + gear(s))) / 25),
       }))
       .filter((x) => !s.bag.includes(x.name));
-    return list.length ? list : options(["Royal purse"], "chest");
+    return list.length ? withMinimumOdds(list) : options(["Royal purse"], "chest");
   }
-  return paths.map((p, i) => ({
+  const road = withMinimumOdds(paths.map((p, i) => ({
     ...p,
     weight:
       favor(destiny(s.rolls), i === 3 ? -1 : [1, 2, 4].includes(i) ? 1 : 0) *
@@ -255,7 +265,17 @@ export function wheel(s: State): Outcome[] {
         (i === 5 && s.weather === "Falling stars" ? 10 : 0) -
         (i === 4 && s.weather === "Long winter" ? 5 : 0) +
         (i === 3 ? s.curse : 0)),
-  }));
+  })),s.bossesDefeated>=5?2.5:2);
+  if (s.bossesDefeated >= 5)
+    road.push({
+      name: "Final Boss",
+      icon: "swords",
+      color: "#96482e",
+      rarity: "Legendary",
+      detail: "Face the Sovereign of Ash to win the campaign.",
+      weight: road.reduce((sum, p) => sum + p.weight, 0) / 4,
+    });
+  return road;
 }
 function advance(s: State) {
   s.steps++;
@@ -264,7 +284,7 @@ function advance(s: State) {
   s.event = "";
   s.mana = Math.min(12, s.mana + 2);
   xp(s, 5);
-  s.phase = s.steps >= 4 ? "enemy" : "road";
+  s.phase = s.steps >= 4 && s.bossesDefeated < 5 ? "enemy" : "road";
 }
 export function resolve(s: State, name: string, random = Math.random) {
   if (
@@ -273,8 +293,11 @@ export function resolve(s: State, name: string, random = Math.random) {
   )
     throw Error("Outcome unavailable");
   s.spins++;
-  s.last = name;
-  log(s, "The wheel reveals " + name + ".");
+  s.last =
+    (s.phase === "creation" && s.origin
+      ? originWheel(s.rolls).find((o) => o.name === name)?.label
+      : undefined) || name;
+  log(s, "The wheel reveals " + s.last + ".");
   if (s.phase === "thread") {
     if (finishThread(s, name, random) === "advance") advance(s);
     return;
@@ -340,13 +363,15 @@ export function resolve(s: State, name: string, random = Math.random) {
     advance(s);
     return;
   }
-  if (s.phase === "enemy") {
+  if (s.phase === "enemy" || name === "Final Boss") {
     s.phase = "fight";
-    s.foe = name;
+    s.foe = name === "Final Boss" ? finalBoss : name;
     s.enemyMax = s.enemyHp =
-      (s.steps >= 4 ? 20 : 10) + s.region * 5 + s.prestige * 3;
+      (s.foe === finalBoss ? 65 : isBoss(s.foe) ? 20 : 10) +
+      s.region * 5 +
+      s.prestige * 3;
     s.turn = s.cooldown = s.burn = s.summon = 0;
-    if (!s.visited.includes(name)) s.visited.push(name);
+    if (!s.visited.includes(s.foe)) s.visited.push(s.foe);
     return;
   }
   s.event = name;
@@ -459,7 +484,9 @@ export function choose(s: State, id: string, random = Math.random) {
 }
 export function powerCost(s: State, control = 0) {
   return (
-    3 + (s.rolls.includes("Arcane drain") ? 1 : 0) - (control >= 4 ? 1 : 0)
+    3 +
+    (s.rolls.includes("Arcane drain") ? 1 : 0) -
+    (control >= 12 ? 2 : control >= 4 ? 1 : 0)
   );
 }
 export function fight(s: State, action: string, random = Math.random) {
@@ -513,7 +540,7 @@ export function fight(s: State, action: string, random = Math.random) {
     const cost = powerCost(s, bound?.control);
     if (s.cooldown || s.mana < cost)
       throw Error("Ability is recovering or needs " + cost + " mana.");
-    s.cooldown = bound ? Math.max(2, 5 - Math.floor(bound.control / 2)) : 4;
+    s.cooldown = bound ? Math.max(1, 5 - Math.floor(bound.control / 2)) : 4;
     s.mana -= cost;
     const gift = powerByName.get(ability);
     if (!gift) throw Error("Unknown power.");
@@ -542,7 +569,7 @@ export function fight(s: State, action: string, random = Math.random) {
         s.stamina = Math.min(10, s.stamina + n);
         break;
       case "sunder":
-        if (s.steps >= 4 || s.foe === "Keeper of Teeth") extra = n;
+        if (isBoss(s.foe)) extra = n;
         break;
       case "drain":
         if (s.hp <= s.maxHp / 2) {
@@ -597,13 +624,28 @@ export function fight(s: State, action: string, random = Math.random) {
     questCheck(s, "Hound bounty");
     s.gold += 8 + s.region * 3 + (s.route === "Bold" ? 4 : 0);
     xp(s, 14);
-    if (s.steps >= 4) {
-      log(s, region(s).boss + " falls. The ember seal is yours.");
-      if (s.region === 2) {
-        s.phase = "ending";
+    if (s.foe === finalBoss) {
+      s.phase = "ending";
+      log(s, "The Sovereign of Ash falls. The beacon burns again.");
+      return;
+    }
+    if (isBoss(s.foe)) {
+      s.bossesDefeated++;
+      if (s.bossesDefeated === 5) {
+        s.phase = "road";
+        s.steps = 0;
+        s.hp = s.maxHp;
+        s.mana = 12;
+        log(
+          s,
+          "Five bosses defeated. Final Boss is now on the adventure wheel.",
+        );
         return;
       }
-      s.region++;
+    }
+    if (s.foe === region(s).boss) {
+      log(s, region(s).boss + " falls. The ember seal is yours.");
+      s.region = Math.min(regions.length - 1, s.region + 1);
       s.steps = 0;
       s.hp = s.maxHp;
       s.mana = 12;

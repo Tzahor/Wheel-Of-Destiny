@@ -30,3 +30,6 @@ Online navigation checks the server for the current game. A replacement service 
 
 ## Public PWA and wheel expansion
 Published version 2 at https://ashen-chronicle-wheel-of-destiny.marinepine.chatgpt.site/ with public access. A fresh Edge profile reported no installability errors and completed an offline reload and spin on the hosted URL. The service worker handles the production host’s index redirect. The Wheel library lists creation, adventure and legacy wheels. Added 100 powers, 100 weapons, six weighted fates, decreasing power-count probabilities and a larger responsive dial. Fifteen unit and integration tests and cross-engine browser QA passed. Cloud saves remain available on the Node deployment; the static public edition supports local saves and JSON transfer.
+
+## Named attribute ranks and the final battle
+The public game now has 15 named ranks on eight attribute wheels. Existing numeric saves retain their rolled values. Power strength and control wheels use the selected power name. Defeating five bosses unlocks a 20% Final Boss wedge; beating the Sovereign of Ash wins the campaign. Two additional regions provide five regional guardians on the main route. Sixteen engine tests, the production build and the browser suite passed, including a complete five-boss campaign, final victory, prestige and offline reload. Physical-device coverage remains open.

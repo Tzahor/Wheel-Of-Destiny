@@ -1,3 +1,4 @@
+import { rankNames, rankedOdds, displayRank } from "./ranks.ts";
 import { powerList, powerByName, weapons, weaponByName } from "./armory.ts";
 import { colors, type Outcome } from "./content.ts";
 type Stat =
@@ -79,7 +80,7 @@ export const oldFates: Record<string, string> = {
   Favored: "Star-crossed",
   Destined: "Chosen one",
 };
-const ratings = ["1", "2", "3", "4", "5"];
+
 export function steps(rolls: string[]) {
   const labels = ["Race", "Fate", "Power count"];
   for (let i = 1; i <= Number(rolls[2] || 0) && i <= 4; i++)
@@ -110,6 +111,17 @@ export function record(rolls: string[]) {
     string
   >;
 }
+export function stageTitle(stage: string, rolls: string[]) {
+  const match = /^Power (\d+) (strength|control)$/.exec(stage);
+  const selected = match && rolls[3 + (Number(match[1]) - 1) * 3];
+  return selected ? selected + " " + match![2] : stage;
+}
+export function characterRolls(rolls: string[]) {
+  return Object.entries(record(rolls)).map(([stage, value]) => [
+    stageTitle(stage, rolls),
+    displayRank(stage, value),
+  ]);
+}
 export function destiny(rolls: string[]) {
   if (!rolls[1]) return 0;
   return (
@@ -125,7 +137,36 @@ export function originWheel(rolls: string[]): Outcome[] {
   return originChoices(label, rolls);
 }
 export function originChoices(label: string, rolls: string[] = []): Outcome[] {
-  let names = ratings,
+  const ranks = rankNames(label);
+  if (ranks) {
+    const exponent = 1.3 - destiny(rolls) * 0.13;
+    const weights = rankedOdds(ranks.map((_, i) => (14 - i) ** exponent));
+    return ranks.map((title, i) => ({
+      name: String(i + 1),
+      label: title,
+      detail: stageTitle(label, rolls) + " · " + (i + 1) + "/15",
+      weight: weights[i],
+      icon: "spark",
+      color: colors[i % colors.length],
+      rarity: "Common",
+    }));
+  }
+  if (label === "Power count") {
+    const weights = rankedOdds(
+      [49, 25, 12, 4, Math.max(0, destiny(rolls)) * 0.4].map(
+        (n, i) => n * Math.exp(0.08 * destiny(rolls) * i),
+      ),
+    );
+    return weights.map((weight, i) => ({
+      name: String(i),
+      detail: i + " starting powers",
+      weight,
+      icon: "spark",
+      color: colors[i],
+      rarity: "Common",
+    }));
+  }
+  let names: string[] = [],
     details: string[] = [],
     weighted = true;
   if (label === "Race") {
@@ -141,8 +182,7 @@ export function originChoices(label: string, rolls: string[] = []): Outcome[] {
       rarity: "Common",
       detail: f.detail,
     }));
-  } else if (label === "Power count") names = ["0", "1", "2", "3", "4"];
-  else if (/^Power \d$/.test(label)) {
+  } else if (/^Power \d$/.test(label)) {
     names = gifts.filter((n) => !rolls.includes(n));
     details = names.map((n) => powerByName.get(n)!.detail);
     weighted = false;
@@ -165,19 +205,16 @@ export function originChoices(label: string, rolls: string[] = []): Outcome[] {
   }
   return names.map((name, i) => ({
     name,
-    weight:
-      label === "Power count"
-        ? [52, 27, 14, 6, 1][i] * Math.exp(0.08 * destiny(rolls) * i)
-        : weighted
-          ? favor(
-              destiny(rolls),
-              label === "Weakness"
-                ? name === "None"
-                  ? 1
-                  : -1
-                : (2 * i) / (names.length - 1) - 1,
-            )
-          : 1,
+    weight: weighted
+      ? favor(
+          destiny(rolls),
+          label === "Weakness"
+            ? name === "None"
+              ? 1
+              : -1
+            : (2 * i) / (names.length - 1) - 1,
+        )
+      : 1,
     icon: "spark",
     color: colors[i % colors.length],
     rarity: "Common",

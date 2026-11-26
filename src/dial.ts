@@ -13,6 +13,7 @@ function star(r: number, inner: number, n: number) {
 export function dial(items: Outcome[], angle: number) {
   const wedges = spans(items)
     .map(({ item, start, end, percent }) => {
+      const caption = item.label || item.name;
       const mid = (start + end) / 2;
       const [x, y] = point(mid, 108);
       const arc =
@@ -25,7 +26,7 @@ export function dial(items: Outcome[], angle: number) {
         " Z";
       return (
         "<g><title>" +
-        item.name +
+        caption +
         " · " +
         percent.toFixed(2) +
         '%</title><path class="wedge ' +
@@ -51,9 +52,13 @@ export function dial(items: Outcome[], angle: number) {
                 "</g>"
               : "") +
             '<text y="4" text-anchor="middle" fill="#f7eacb" font-size="' +
-            (end - start < 5 ? 6 : item.name.length > 10 ? 10 : 13) +
-            '" font-family="Georgia" letter-spacing=".4">' +
-            item.name +
+            (end - start < 5 ? 6 : caption.length > 10 ? 10 : 13) +
+            '" font-family="Georgia" letter-spacing=".4"' +
+            (caption.length > 13
+              ? ' textLength="88" lengthAdjust="spacingAndGlyphs"'
+              : "") +
+            ">" +
+            caption +
             "</text></g>"
           : "") +
         "</g>"

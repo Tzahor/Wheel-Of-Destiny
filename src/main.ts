@@ -1,3 +1,5 @@
+import { stageTitle, characterRolls } from "./origin.ts";
+import { isBoss } from "./engine.ts";
 import { catalog } from "./catalog.ts";
 import { rankings, register, score } from "./ladder.ts";
 import { steps, record, powers, racialBonus } from "./origin.ts";
@@ -187,8 +189,9 @@ const title = () =>
   s.phase === "thread"
     ? s.event + " Wheel"
     : s.phase === "creation"
-      ? (s.origin ? steps(s.rolls)[s.rolls.length] : stages[s.stage][0]) +
-        " Wheel"
+      ? (s.origin
+          ? stageTitle(steps(s.rolls)[s.rolls.length], s.rolls)
+          : stages[s.stage][0]) + " Wheel"
       : s.phase === "loot"
         ? "The Treasure Wheel"
         : s.phase === "enemy"
@@ -239,16 +242,20 @@ function rail() {
     stat("Experience", s.xp, s.level * 20, "gold", "spark") +
     '</section><section class="card quest"><div class="sectionhead"><span>' +
     icon("scroll", 15) +
-    " ACTIVE QUEST</span></div><h3>The Ember Seals</h3><p>Reach " +
-    region(s).landmark +
-    ' and claim the ember seal.</p><div class="trail">' +
+    " ACTIVE QUEST</span></div><h3>The Hollow Gate</h3><p>" +
+    (s.phase === "ending"
+      ? "The campaign is won."
+      : s.bossesDefeated >= 5
+        ? "Land on Final Boss and defeat the Sovereign of Ash."
+        : "Defeat five bosses to reveal the Sovereign of Ash.") +
+    '</p><div class="trail">' +
     Array.from(
-      { length: 4 },
-      (_, i) => '<i class="' + (i < s.steps ? "done" : "") + '"></i>',
+      { length: 5 },
+      (_, i) => '<i class="' + (i < s.bossesDefeated ? "done" : "") + '"></i>',
     ).join("") +
     "</div><small>" +
-    Math.min(4, s.steps) +
-    ' / 4 paths explored</small></section><section class="card journal"><div class="sectionhead"><span>' +
+    Math.min(5, s.bossesDefeated) +
+    ' / 5 bosses defeated</small></section><section class="card journal"><div class="sectionhead"><span>' +
     icon("book", 15) +
     " CHRONICLE</span>" +
     btn("↗", "open:Quest journal", "mini", 'aria-label="Open chronicle"') +
@@ -280,7 +287,7 @@ function wheelCard() {
             ? "Roll " +
               (s.rolls.length + 1) +
               " · " +
-              steps(s.rolls)[s.rolls.length]
+              stageTitle(steps(s.rolls)[s.rolls.length], s.rolls)
             : "Roll your ancestry. Each race grants its own attribute bonuses."
           : "Weave thread " + (s.stage + 1) + " of 13 into your character."
         : s.phase === "thread"
@@ -335,7 +342,7 @@ function encounterCard() {
     art = "";
   if (s.phase === "fight") {
     head = s.foe;
-    art = s.steps >= 4 ? "boss" : "monster";
+    art = isBoss(s.foe) ? "boss" : "monster";
     story =
       s.turn % 3 === 2
         ? "The enemy draws back for a heavy blow."
@@ -531,8 +538,8 @@ function show(page: string) {
         .join("") +
       row("Stamina", s.stamina + " / 10") +
       (s.origin
-        ? Object.entries(record(s.rolls))
-            .map(([k, v]) => row(k, esc(v)))
+        ? characterRolls(s.rolls)
+            .map(([k, v]) => row(esc(k), esc(v)))
             .join("") +
           (s.rolls[0] ? row("Racial advantages", racialBonus(s.rolls[0])) : "")
         : s.traits.map((t, i) => row(stages[i][0], esc(t))).join("")) +
@@ -562,8 +569,8 @@ function show(page: string) {
                 row("Race", esc(entry.rolls[0] || entry.traits[0])) +
                 row("Level", String(entry.level)) +
                 (entry.origin
-                  ? Object.entries(record(entry.rolls))
-                      .map(([k, v]) => row(k, esc(v)))
+                  ? characterRolls(entry.rolls)
+                      .map(([k, v]) => row(esc(k), esc(v)))
                       .join("")
                   : row("Class", esc(entry.traits[2]))) +
                 "</details>",
@@ -678,7 +685,10 @@ function show(page: string) {
       spans(entry.choices)
         .map((x) =>
           row(
-            esc(x.item.name) + "<small>" + esc(x.item.detail) + "</small>",
+            esc(x.item.label || x.item.name) +
+              "<small>" +
+              esc(x.item.detail) +
+              "</small>",
             Number(x.percent.toFixed(2)) + "%",
           ),
         )
@@ -689,7 +699,7 @@ function show(page: string) {
         row(
           icon(x.item.icon, 15) +
             " " +
-            x.item.name +
+            (x.item.label || x.item.name) +
             "<small>" +
             x.item.detail +
             "</small>",
@@ -739,8 +749,16 @@ function show(page: string) {
     body =
       "<h3>The Ember Seals</h3><p>" +
       region(s).clue +
-      " Explore four paths to reach its guardian.</p>" +
-      row("Ember seals", String(s.phase === "ending" ? 3 : s.region) + " / 3") +
+      (s.bossesDefeated>=5?" Spin the adventure wheel for a 20% chance to face the Sovereign of Ash.</p>":" Explore four paths to reach its guardian.</p>") +
+      row("Bosses defeated", String(s.bossesDefeated) + " / 5") +
+      row(
+        "Final Boss",
+        s.phase === "ending"
+          ? "Defeated"
+          : s.bossesDefeated >= 5
+            ? "On the adventure wheel"
+            : "Locked",
+      ) +
       row("World event", esc(s.weather || "Quiet skies")) +
       row("Side contract", esc(s.quest || "None accepted")) +
       row("Contracts fulfilled", String(s.questsDone)) +
@@ -759,12 +777,7 @@ function show(page: string) {
   } else if (page === "Bestiary") {
     body = s.visited.length
       ? s.visited
-          .map((n) =>
-            row(
-              esc(n),
-              regions.some((r) => r.boss === n) ? "Guardian" : "Road foe",
-            ),
-          )
+          .map((n) => row(esc(n), isBoss(n) ? "Guardian" : "Road foe"))
           .join("")
       : "<p>Face a creature in combat to record it here.</p>";
   } else if (page === "Settings") {

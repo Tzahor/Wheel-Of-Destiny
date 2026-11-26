@@ -188,10 +188,23 @@ try {
     await click("close", campaign);
   }
   await campaign.evaluate(() => (Math.random = () => 0));
+  await turn();
+  await turn();
+  await campaign.evaluate(() => (Math.random = () => 0.6));
+  await turn();
+  await campaign.evaluate(() => (Math.random = () => 0));
+  await turn();
+  await campaign
+    .getByRole("heading", { name: "Ember lance strength Wheel" })
+    .waitFor();
+  await turn();
+  await campaign
+    .getByRole("heading", { name: "Ember lance control Wheel" })
+    .waitFor();
   while ((await state(campaign)).phase === "creation") await turn();
   await click("open:Travel stance", campaign);
   await click("route:Bold", campaign);
-  for (let chapter = 0; chapter < 3; chapter++) {
+  for (let chapter = 0; chapter < 5; chapter++) {
     await campaign.evaluate(() => (Math.random = () => 0));
     for (let step = 0; step < 4; step++) {
       await turn();
@@ -203,6 +216,12 @@ try {
       await click("fight:strike", campaign);
     while ((await state(campaign)).phase === "thread") await turn();
   }
+  assert.equal((await state(campaign)).bossesDefeated, 5);
+  await campaign.evaluate(() => (Math.random = () => 0.99));
+  await turn();
+  assert.equal((await state(campaign)).foe, "Sovereign of Ash");
+  while ((await state(campaign)).phase === "fight")
+    await click("fight:strike", campaign);
   assert.equal((await state(campaign)).phase, "ending");
   await campaign.getByRole("heading", { name: "The beacon burns" }).waitFor();
   await click("prestige", campaign);

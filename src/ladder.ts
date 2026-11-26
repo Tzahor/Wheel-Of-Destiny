@@ -14,7 +14,7 @@ export function score(s: State) {
       powers(s.rolls).reduce((n, p) => n + p.strength + p.control, 0) +
       s.level * 10 +
       s.wins * 5 +
-      (s.phase === "ending" ? 3 : s.region) * 50 +
+      s.bossesDefeated * 50 +
       s.prestige * 150,
   );
 }

@@ -12,6 +12,8 @@ export function validate(data: unknown): State {
       ? { ...data, characterId: shape.characterId, origin: false, rolls: [] }
       : data
   ) as State;
+  if (!("bossesDefeated" in data))
+    s = { ...s, bossesDefeated: s.phase === "ending" ? 3 : s.region };
   for (const k of Object.keys(shape) as (keyof State)[]) {
     const v = s[k];
     if (
@@ -61,6 +63,7 @@ export function validate(data: unknown): State {
       "ending",
       "dead",
     ].includes(s.phase) ||
+    !Number.isInteger(s.bossesDefeated) ||
     !Number.isInteger(s.region) ||
     !regions[s.region] ||
     !Number.isInteger(s.stage) ||

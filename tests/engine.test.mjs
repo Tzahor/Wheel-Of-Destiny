@@ -156,9 +156,10 @@ test("guard, critical failure, magic cost and death", () => {
   fight(doomed, "strike", () => 0);
   assert.equal(doomed.phase, "dead");
 });
-test("three region campaign resolves to an ending and changes pilgrim reputation", () => {
+test("five guardian wins unlock the final boss and changes pilgrim reputation", () => {
   const s = fresh("Alden", false);
-  for (let chapter = 0; chapter < 3; chapter++) {
+  for (let chapter = 0; chapter < 5; chapter++) {
+    assert.ok(!wheel(s).some((o) => o.name === "Final Boss"));
     for (let i = 0; i < 4; i++) {
       resolve(s, "Encounter");
       choose(s, "aid");
@@ -168,9 +169,21 @@ test("three region campaign resolves to an ending and changes pilgrim reputation
     while (s.phase === "thread") resolve(s, wheel(s)[0].name);
     validate(s);
   }
+  assert.equal(s.phase, "road");
+  assert.equal(s.bossesDefeated, 5);
+  assert.ok(Math.abs(spans(wheel(s)).at(-1).percent - 20) < 1e-8);
+  resolve(s, "Final Boss");
+  validate(s);
+  const attempt = structuredClone(s);
+  attempt.hp = 1;
+  attempt.wards = 0;
+  fight(attempt, "strike", () => 0);
+  assert.equal(attempt.phase, "road");
+  assert.ok(wheel(attempt).some((o) => o.name === "Final Boss"));
+  while (s.phase === "fight") fight(s, "strike", () => 0.99);
   assert.equal(s.phase, "ending");
-  assert.equal(s.rep, 12);
-  assert.equal(s.wins, 3);
+  assert.equal(s.rep, 20);
+  assert.equal(s.wins, 6);
 });
 test("versioned slots, corrupted primary recovery and invalid import rejection", () => {
   const map = new Map(),
@@ -339,7 +352,7 @@ test("the full library covers 100 distinct usable powers and weapons; weighted c
     originChoices("Power count", ["Human", "Ordinary fate"]).map(
       (o) => o.weight,
     ),
-    [52, 27, 14, 6, 1],
+    [51, 27, 14, 6, 2],
   );
   assert.equal(
     fates.reduce((n, f) => n + f.weight, 0),
@@ -350,4 +363,55 @@ test("the full library covers 100 distinct usable powers and weapons; weighted c
   resolve(partial, "Ordinary fate");
   partial.rolls[1] = "Balanced";
   assert.equal(validate(partial).rolls[1], "Ordinary fate");
+});
+
+test("eight attribute wheels have fifteen distinct named ranks with decreasing odds and a two-percent floor", async () => {
+  const { originChoices, fates, stageTitle, characterRolls } =
+    await import("../src/origin.ts");
+  for (const stage of [
+    "Strength",
+    "Intelligence",
+    "Speed",
+    "Durability",
+    "Combat mastery",
+    "Fist mastery",
+    "Power 2 strength",
+    "Power 2 control",
+  ]) {
+    for (const race of ["Human", "Phoenix"])
+      for (const f of fates) {
+        const rows = spans(originChoices(stage, [race, f.name]));
+        assert.equal(new Set(rows.map((x) => x.item.label)).size, 15);
+        assert.ok(
+          rows.every(
+            (x, i) =>
+              x.item.name === String(i + 1) &&
+              x.percent >= 2 - 1e-10 &&
+              (!i || rows[i - 1].percent > x.percent),
+          ),
+        );
+      }
+  }
+  const rolls = [
+    "Human",
+    "Ordinary fate",
+    "2",
+    "Frost bind",
+    "1",
+    "5",
+    "Thunderclap",
+    "15",
+    "14",
+  ];
+  assert.equal(stageTitle("Power 2 control", rolls), "Thunderclap control");
+  assert.deepEqual(characterRolls(rolls).at(-2), [
+    "Thunderclap strength",
+    "Boundless Power (15/15)",
+  ]);
+  const old = fresh();
+  delete old.bossesDefeated;
+  assert.equal(validate(old).bossesDefeated, 0);
+  const choices = originChoices("Intelligence");
+  assert.equal(choices[0].label, "Clueless");
+  assert.equal(choices.at(-1).label, "Universal Intellect");
 });

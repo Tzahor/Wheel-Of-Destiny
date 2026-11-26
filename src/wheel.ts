@@ -1,4 +1,15 @@
 import type { Outcome } from "./content.ts";
+// Raise undersized wedges to the floor and divide the rest proportionally.
+export function withMinimumOdds(items:Outcome[],floor=2):Outcome[]{
+  const total=items.reduce((sum,item)=>sum+item.weight,0);
+  if(items.every(item=>100*item.weight/total>=floor))return items;
+  const fixed=new Set<Outcome>();let freeWeight=total;
+  for(const item of [...items].sort((a,b)=>a.weight-b.weight)){
+    if(item.weight/freeWeight*(100-floor*fixed.size)>=floor)break;
+    fixed.add(item);freeWeight-=item.weight;
+  }
+  return items.map(item=>({...item,weight:fixed.has(item)?floor:item.weight/freeWeight*(100-floor*fixed.size)}));
+}
 export function spans(items: Outcome[]) {
   const total = items.reduce((v, i) => v + i.weight, 0);
   if (
