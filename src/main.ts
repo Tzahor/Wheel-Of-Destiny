@@ -1,3 +1,4 @@
+import { catalog } from "./catalog.ts";
 import { rankings, register, score } from "./ladder.ts";
 import { steps, record, powers, racialBonus } from "./origin.ts";
 import { powerCost } from "./engine.ts";
@@ -76,6 +77,7 @@ const navGroups = [
   [
     "Journey",
     ["Adventure", "compass"],
+    ["Wheel library", "wheel"],
     ["World map", "map"],
     ["Quest journal", "scroll"],
   ],
@@ -368,7 +370,9 @@ function encounterCard() {
                   s.mana <
                     powerCost(
                       s,
-                      id.startsWith("gift-") ? powers(s.rolls)[Number(id.slice(5))]?.control : undefined,
+                      id.startsWith("gift-")
+                        ? powers(s.rolls)[Number(id.slice(5))]?.control
+                        : undefined,
                     ))) ||
               (id === "dodge" && s.stamina < 3) ||
               (id === "potion" && !s.potions)
@@ -488,6 +492,7 @@ function render() {
     rail() +
     "</div></div></main></div>";
 }
+let catalogIndex = 0;
 function show(page: string) {
   screen = page;
   drawer = false;
@@ -503,7 +508,12 @@ function show(page: string) {
     body =
       '<div class="menuland"></div><p>The Ashen Chronicle</p>' +
       btn("Continue adventure", "close", "primary") +
-      btn("Characters and new journeys", "open:Save slots");
+      btn("Characters and new journeys", "open:Save slots") +
+      btn("Install or share game", "open:Install or share");
+  } else if (page === "Install or share") {
+    body =
+      "<p>On iPhone, open the game in Safari and choose Share → Add to Home Screen. On Android, use Install app or Add to Home screen in the browser menu. Visit once online before playing offline.</p>" +
+      btn("Share game link", "share");
   } else if (page === "Character") {
     body =
       '<div class="identity"><div class="portrait"></div><h2>' +
@@ -632,6 +642,44 @@ function show(page: string) {
               ][i],
             "route:" + r,
             s.route === r ? "primary" : "quiet",
+          ),
+        )
+        .join("");
+  } else if (page === "Wheel library") {
+    const list = catalog(),
+      entry = list[catalogIndex];
+    body =
+      '<label>Browse wheels<select id="wheel-list">' +
+      ["Character creation", "Adventure", "Legacy character creation"]
+        .map(
+          (group) =>
+            '<optgroup label="' +
+            group +
+            '">' +
+            list
+              .map((e, i) =>
+                e.group === group
+                  ? '<option value="' +
+                    i +
+                    '" ' +
+                    (catalogIndex === i ? "selected" : "") +
+                    ">" +
+                    esc(e.name) +
+                    "</option>"
+                  : "",
+              )
+              .join("") +
+            "</optgroup>",
+        )
+        .join("") +
+      "</select></label><p>" +
+      entry.choices.length +
+      " choices · Reference odds. Your fate, equipment and progress can change live odds.</p>" +
+      spans(entry.choices)
+        .map((x) =>
+          row(
+            esc(x.item.name) + "<small>" + esc(x.item.detail) + "</small>",
+            Number(x.percent.toFixed(2)) + "%",
           ),
         )
         .join("");
@@ -777,12 +825,16 @@ function show(page: string) {
       btn("New journey in this slot", "restart") +
       btn("Save now", "manual") +
       btn("Export save", "export") +
-      '<label class="file">Import save <input type="file" accept=".json,application/json" id="import"></label><h3>Cloud synchronization</h3><p>Link this slot on two devices using the same private sync code. Use the same slot number on each device.</p><input id="code" aria-label="Private sync code" placeholder="Private sync code" value="' +
-      esc(localStorage.getItem("sync-code-" + slot) || "") +
-      '">' +
-      btn("Create cloud copy", "cloud:create") +
-      btn("Load cloud copy", "cloud:load") +
-      btn("Disconnect", "cloud:off");
+      '<label class="file">Import save <input type="file" accept=".json,application/json" id="import"></label>' +
+      (location.origin ===
+      "https://ashen-chronicle-wheel-of-destiny.marinepine.chatgpt.site"
+        ? "<p>Use Export and Import to move a character between devices.</p>"
+        : '<h3>Cloud synchronization</h3><p>Link this slot on two devices using the same private sync code. Use the same slot number on each device.</p><input id="code" aria-label="Private sync code" placeholder="Private sync code" value="' +
+          esc(localStorage.getItem("sync-code-" + slot) || "") +
+          '">' +
+          btn("Create cloud copy", "cloud:create") +
+          btn("Load cloud copy", "cloud:load") +
+          btn("Disconnect", "cloud:off"));
   } else if (page === "New character") {
     body =
       '<label>Character name<input id="name" maxlength="28" value="Rowan"></label><label><input id="hard" type="checkbox"> Permadeath</label>' +
@@ -865,6 +917,23 @@ let targetSlot = 1,
 async function act(a: string) {
   if (busy) return;
   const [cmd, arg] = a.split(":");
+  if (cmd === "share") {
+    const url =
+      location.hostname === "localhost" || location.hostname === "127.0.0.1"
+        ? "https://ashen-chronicle-wheel-of-destiny.marinepine.chatgpt.site/"
+        : new URL("./", location.href).href;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "Wheel of Destiny", url });
+      } catch (e) {
+        if (!(e instanceof Error && e.name === "AbortError")) throw e;
+      }
+    } else {
+      await navigator.clipboard.writeText(url);
+      flash("Game link copied.");
+    }
+    return;
+  }
   if (cmd === "rank") {
     register(s);
     show("Ranking ladder");
@@ -1030,6 +1099,11 @@ panel.addEventListener("close", () => {
 document.addEventListener("change", async (e) => {
   const el = e.target as HTMLInputElement;
   try {
+    if (el.id === "wheel-list") {
+      catalogIndex = Number(el.value);
+      show("Wheel library");
+      return;
+    }
     if (el.dataset.pref) {
       const k = el.dataset.pref as keyof typeof prefs;
       Object.assign(prefs, {
@@ -1055,6 +1129,26 @@ document.addEventListener("change", async (e) => {
   }
 });
 render();
+if (new URLSearchParams(location.search).get("view") === "race") {
+  if (broken || !s.origin || s.phase !== "creation" || s.rolls.length) {
+    const empty = [1, 2, 3].find(
+      (id) => localStorage.getItem(key(id)) === null,
+    );
+    if (empty) {
+      targetSlot = empty;
+      replacing = false;
+      show("New character");
+    } else {
+      show("Save slots");
+      flash(
+        "All three slots are occupied. Choose a chronicle to continue or export.",
+      );
+    }
+  }
+  const cleanUrl = new URL(location.href);
+  cleanUrl.searchParams.delete("view");
+  history.replaceState(null, "", cleanUrl);
+}
 document.addEventListener("pointerdown", ambient, { once: true });
 void pullCloud().catch((e) => flash(e.message));
 window.addEventListener(
@@ -1063,5 +1157,8 @@ window.addEventListener(
 );
 if ("serviceWorker" in navigator && import.meta.env.PROD)
   void navigator.serviceWorker
-    .register("./sw.js")
+    .register("./sw.js", { updateViaCache: "none" })
+    .then((registration) => {
+      if (navigator.onLine && registration.active) return registration.update();
+    })
     .catch((e) => flash("Offline cache unavailable: " + e.message));

@@ -24,3 +24,9 @@ CLI-Hub's game-development matrix preflight reported eight covered capabilities 
 
 ## Race-first character update
 Added 24 playable races and radial wheel labels. New builds roll fate, power count, unique powers with individual strength and control, weakness, five core ratings, and weapon ownership. The final roll grants a weapon type or fist mastery. A persistent local ranking ladder holds independent snapshots across slots and prestige runs. Existing played characters retain their progress. Fourteen engine tests and browser checks cover creation, combat, local ranking, save transfer and offline play.
+
+## Offline cache update
+Online navigation checks the server for the current game. A replacement service worker refreshes open legacy game pages after caching the complete build. The direct /?view=race link opens the Race Wheel or offers character creation in an empty slot. A two-tab upgrade regression passed against the local game on port 4173 and verified that starting in slot two preserved slot one.
+
+## Public PWA and wheel expansion
+Published version 2 at https://ashen-chronicle-wheel-of-destiny.marinepine.chatgpt.site/ with public access. A fresh Edge profile reported no installability errors and completed an offline reload and spin on the hosted URL. The service worker handles the production host’s index redirect. The Wheel library lists creation, adventure and legacy wheels. Added 100 powers, 100 weapons, six weighted fates, decreasing power-count probabilities and a larger responsive dial. Fifteen unit and integration tests and cross-engine browser QA passed. Cloud saves remain available on the Node deployment; the static public edition supports local saves and JSON transfer.

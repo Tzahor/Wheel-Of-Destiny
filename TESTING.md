@@ -4,7 +4,7 @@ Use Node.js 24+ and run `npm ci`, `npm test`, `npm run build`, then `npm run tes
 
 ## Executed on Windows
 - TypeScript strict checking and Vite production build passed.
-- Fourteen Node tests passed. Coverage includes seven die types, advantage/disadvantage, normalized wedges and boundary landings, 100,000 seeded draws, a three-second sampling budget, conditional odds, character creation, guardians, progression, side wheels, crafting, selling, affixes, save validation and backup recovery.
+- Fifteen Node tests passed. Coverage includes seven die types, advantage/disadvantage, normalized wedges and boundary landings, 100,000 seeded draws, a three-second sampling budget, conditional odds, character creation, guardians, progression, side wheels, crafting, selling, affixes, save validation and backup recovery.
 - Two hundred seeded campaigns reached the ending with validated state after each transition. This checks state consistency under one simple training and combat policy. It does not measure player enjoyment or difficulty across all builds.
 - Playwright drove Edge at 1440 × 960 and a 390 × 844 touch viewport. It inspected the actual SVG wedge under the pointer, attempted duplicate spins, reloaded during animation, exported and reimported JSON, and verified persistence.
 - A separate browser context restored a cloud snapshot. The server rejected a stale remote write with HTTP 409.
@@ -16,3 +16,5 @@ Creation coverage includes every power count from zero to four on both weapon br
 
 ## Coverage still open
 Physical Android and iOS installation, device audio output, screen-reader navigation, real network handoff between devices, production hosting and sustained performance on low-end phones require separate verification. The desktop/mobile screenshots are browser-emulated viewports. Firefox and WebKit received smoke coverage. The full campaign UI test ran in Edge.
+
+The public edition was checked with a fresh persistent browser profile at phone dimensions. The browser reported zero installability errors and played a spin after an offline reload. Library checks verified 100 choices in each expanded pool and no change to the spin count while browsing. Power-count weights were checked across all 24 ancestries and six fates.

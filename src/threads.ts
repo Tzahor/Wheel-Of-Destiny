@@ -46,6 +46,7 @@ const threads: Record<Thread, [string, string, string][]> = {
     ["Thornblade", "swords", "Gain two power and the Thornblade title."],
   ],
 };
+export const threadNames = Object.keys(threads);
 export function threadWheel(name: string): Outcome[] {
   const data = threads[name as Thread];
   if (!data) throw Error("Unknown wheel.");

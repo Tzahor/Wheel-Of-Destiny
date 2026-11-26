@@ -1,3 +1,4 @@
+import { weaponByName } from "./armory.ts";
 import { rolledStats } from "./origin.ts";
 import { affix, setBonus } from "./inventory.ts";
 import type { State } from "./engine.ts";
@@ -36,6 +37,8 @@ export function attributes(s: State) {
   if (s.origin) {
     const r = rolledStats(s.rolls),
       weapon = s.traits[7];
+    const gear = weaponByName.get(weapon);
+    const bonus = (stat: string) => (gear?.stat === stat ? gear.bonus : 0);
     return {
       strength: r.strength,
       intelligence: r.intelligence,
@@ -50,22 +53,17 @@ export function attributes(s: State) {
       armor:
         s.wards +
         Math.floor(r.durability / 3) +
+        bonus("armor") +
         (affix(s) === "Warded" ? 2 : 0),
       attack:
         s.power +
         r.strength +
         r.mastery +
-        (weapon === "Unarmed"
-          ? r.fist
-          : weapon === "Iron glaive"
-            ? 2
-            : weapon === "Moonblade"
-              ? 1
-              : 0),
-      magic: s.power + r.intelligence + (weapon === "Star wand" ? 2 : 0),
-      critical: 1 + Number(weapon === "Moonblade"),
+        (weapon === "Unarmed" ? r.fist : bonus("attack")),
+      magic: s.power + r.intelligence + bonus("magic"),
+      critical: 1 + bonus("critical"),
       criticalDamage: 2,
-      dodge: 3 + r.speed + Number(weapon === "Ash bow"),
+      dodge: 3 + r.speed + bonus("dodge"),
       resistance: Math.floor(r.durability / 4),
     };
   }

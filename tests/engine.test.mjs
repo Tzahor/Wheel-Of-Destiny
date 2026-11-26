@@ -87,10 +87,10 @@ test("race-first creation branches for every count and equipment path", () => {
     }
 });
 test("fate shifts probabilities in both directions and ladder snapshots persist separately", () => {
-  const best = originWheel(["Human", "Destined"]),
-    worst = originWheel(["Human", "Cursed"]);
+  const best = spans(originWheel(["Human", "Chosen one"])),
+    worst = spans(originWheel(["Human", "Short-lived"]));
   assert.ok(
-    best[4].weight > worst[4].weight && best[0].weight < worst[0].weight,
+    best[4].percent > worst[4].percent && best[0].percent < worst[0].percent,
   );
   const map = new Map(),
     store = {
@@ -283,16 +283,71 @@ test("200 seeded expeditions maintain valid saves and reach their endings", () =
 });
 
 test("each bound power uses its own strength, control, mana cost and combat log", () => {
-  const s=fresh("Sola");
-  const build=["Human","Balanced","2","Frost bind","1","1","Thunderclap","5","5","Arcane drain","2","2","2","2","2","No","4"];
-  for(const outcome of build)resolve(s,outcome);
-  resolve(s,"Battle");resolve(s,wheel(s)[0].name);
-  s.enemyHp=s.enemyMax=100;
-  const first=structuredClone(s),second=structuredClone(s);
-  fight(first,"gift-0",()=>0);fight(second,"gift-1",()=>0);
-  assert.equal(first.mana,8);assert.equal(second.mana,9);
-  assert.ok(second.cooldown<first.cooldown);
-  assert.equal(first.enemyHp-second.enemyHp,8);
-  assert.ok(second.log.some(line=>line.includes("Thunderclap")));
-  assert.equal(attributes(s).intelligence,3);
+  const s = fresh("Sola");
+  const build = [
+    "Human",
+    "Ordinary fate",
+    "2",
+    "Frost bind",
+    "1",
+    "1",
+    "Thunderclap",
+    "5",
+    "5",
+    "Arcane drain",
+    "2",
+    "2",
+    "2",
+    "2",
+    "2",
+    "No",
+    "4",
+  ];
+  for (const outcome of build) resolve(s, outcome);
+  resolve(s, "Battle");
+  resolve(s, wheel(s)[0].name);
+  s.enemyHp = s.enemyMax = 100;
+  const first = structuredClone(s),
+    second = structuredClone(s);
+  fight(first, "gift-0", () => 0);
+  fight(second, "gift-1", () => 0);
+  assert.equal(first.mana, 8);
+  assert.equal(second.mana, 9);
+  assert.ok(second.cooldown < first.cooldown);
+  assert.equal(first.enemyHp - second.enemyHp, 8);
+  assert.ok(second.log.some((line) => line.includes("Thunderclap")));
+  assert.equal(attributes(s).intelligence, 3);
+});
+
+test("the full library covers 100 distinct usable powers and weapons; weighted counts stay ordered", async () => {
+  const { catalog } = await import("../src/catalog.ts");
+  const { originChoices, fates, races } = await import("../src/origin.ts");
+  const library = catalog();
+  for (const name of ["Power selection", "Weapon type"]) {
+    const entry = library.find((w) => w.name === name);
+    assert.equal(new Set(entry.choices.map((o) => o.name)).size, 100);
+    assert.ok(entry.choices.every((o) => o.detail.length > 4));
+  }
+  for (const race of Object.keys(races))
+    for (const fate of fates) {
+      const weights = originChoices("Power count", [race, fate.name]).map(
+        (o) => o.weight,
+      );
+      assert.ok(weights.every((w, i) => i === 0 || weights[i - 1] > w));
+    }
+  assert.deepEqual(
+    originChoices("Power count", ["Human", "Ordinary fate"]).map(
+      (o) => o.weight,
+    ),
+    [52, 27, 14, 6, 1],
+  );
+  assert.equal(
+    fates.reduce((n, f) => n + f.weight, 0),
+    100,
+  );
+  const partial = fresh();
+  resolve(partial, "Human");
+  resolve(partial, "Ordinary fate");
+  partial.rolls[1] = "Balanced";
+  assert.equal(validate(partial).rolls[1], "Ordinary fate");
 });

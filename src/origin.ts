@@ -1,3 +1,4 @@
+import { powerList, powerByName, weapons, weaponByName } from "./armory.ts";
 import { colors, type Outcome } from "./content.ts";
 type Stat =
   | "strength"
@@ -32,28 +33,52 @@ export const races: Record<string, Partial<Record<Stat, number>>> = {
   Sylph: { speed: 4 },
   Phoenix: { fate: 1, strength: 1 },
 };
-export const gifts = [
-  "Ember lance",
-  "Frost bind",
-  "Spirit wolf",
-  "Thunderclap",
-  "Life siphon",
-  "Iron skin",
-];
-const descriptions = [
-  "Burn your foe for three turns.",
-  "Block eight incoming damage.",
-  "Summon a wolf for three turns.",
-  "Deal four extra shock damage.",
-  "Recover five health.",
-  "Block twelve incoming damage.",
-];
+export const gifts = powerList.map((p) => p.name);
 export function racialBonus(race: string) {
   return Object.entries(races[race] || {})
     .map(([k, v]) => "+" + v + " " + k)
     .join(", ");
 }
-const fates = ["Cursed", "Ill-starred", "Balanced", "Favored", "Destined"];
+export const fates = [
+  { name: "Ordinary fate", weight: 50, modifier: 0, detail: "Neutral odds." },
+  {
+    name: "Star-crossed",
+    weight: 20,
+    modifier: 0.5,
+    detail: "A little advantage on favorable outcomes.",
+  },
+  {
+    name: "Cursed fate",
+    weight: 15,
+    modifier: -0.5,
+    detail: "A little disadvantage on favorable outcomes.",
+  },
+  {
+    name: "Short-lived",
+    weight: 8,
+    modifier: -1.5,
+    detail: "A larger disadvantage on favorable outcomes.",
+  },
+  {
+    name: "Lucky star",
+    weight: 5,
+    modifier: 1.5,
+    detail: "A large advantage on favorable outcomes.",
+  },
+  {
+    name: "Chosen one",
+    weight: 2,
+    modifier: 2.5,
+    detail: "The greatest advantage on favorable outcomes.",
+  },
+];
+export const oldFates: Record<string, string> = {
+  Cursed: "Short-lived",
+  "Ill-starred": "Cursed fate",
+  Balanced: "Ordinary fate",
+  Favored: "Star-crossed",
+  Destined: "Chosen one",
+};
 const ratings = ["1", "2", "3", "4", "5"];
 export function steps(rolls: string[]) {
   const labels = ["Race", "Fate", "Power count"];
@@ -87,13 +112,19 @@ export function record(rolls: string[]) {
 }
 export function destiny(rolls: string[]) {
   if (!rolls[1]) return 0;
-  return fates.indexOf(rolls[1]) - 2 + (races[rolls[0]]?.fate || 0);
+  return (
+    (fates.find((f) => f.name === (oldFates[rolls[1]] || rolls[1]))?.modifier ||
+      0) + (races[rolls[0]]?.fate || 0)
+  );
 }
 export function favor(fate: number, quality: number) {
   return Math.exp(0.35 * fate * quality);
 }
 export function originWheel(rolls: string[]): Outcome[] {
   const label = steps(rolls)[rolls.length];
+  return originChoices(label, rolls);
+}
+export function originChoices(label: string, rolls: string[] = []): Outcome[] {
   let names = ratings,
     details: string[] = [],
     weighted = true;
@@ -102,17 +133,18 @@ export function originWheel(rolls: string[]): Outcome[] {
     details = names.map(racialBonus);
     weighted = false;
   } else if (label === "Fate") {
-    names = fates;
-    details = names.map(
-      (_, i) =>
-        ["Much lower", "Lower", "Standard", "Higher", "Much higher"][i] +
-        " odds of favorable rolls.",
-    );
-    weighted = false;
+    return fates.map((f, i) => ({
+      name: f.name,
+      weight: f.weight,
+      icon: "star",
+      color: colors[i],
+      rarity: "Common",
+      detail: f.detail,
+    }));
   } else if (label === "Power count") names = ["0", "1", "2", "3", "4"];
   else if (/^Power \d$/.test(label)) {
     names = gifts.filter((n) => !rolls.includes(n));
-    details = names.map((n) => descriptions[gifts.indexOf(n)]);
+    details = names.map((n) => powerByName.get(n)!.detail);
     weighted = false;
   } else if (label === "Weakness") {
     names = ["Frail", "Clumsy", "Arcane drain", "None"];
@@ -124,21 +156,28 @@ export function originWheel(rolls: string[]): Outcome[] {
     ];
   } else if (label === "Weapon") names = ["No", "Yes"];
   else if (label === "Weapon type") {
-    names = ["Iron glaive", "Ash bow", "Star wand", "Moonblade"];
+    names = weapons.map((w) => w.name);
+    details = names.map((n) => {
+      const w = weaponByName.get(n)!;
+      return "+" + w.bonus + " " + w.stat;
+    });
     weighted = false;
   }
   return names.map((name, i) => ({
     name,
-    weight: weighted
-      ? favor(
-          destiny(rolls),
-          label === "Weakness"
-            ? name === "None"
-              ? 1
-              : -1
-            : (2 * i) / (names.length - 1) - 1,
-        )
-      : 1,
+    weight:
+      label === "Power count"
+        ? [52, 27, 14, 6, 1][i] * Math.exp(0.08 * destiny(rolls) * i)
+        : weighted
+          ? favor(
+              destiny(rolls),
+              label === "Weakness"
+                ? name === "None"
+                  ? 1
+                  : -1
+                : (2 * i) / (names.length - 1) - 1,
+            )
+          : 1,
     icon: "spark",
     color: colors[i % colors.length],
     rarity: "Common",

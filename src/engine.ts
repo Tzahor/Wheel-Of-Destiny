@@ -1,3 +1,4 @@
+import { powerByName } from "./armory.ts";
 import {
   originWheel,
   steps,
@@ -514,16 +515,49 @@ export function fight(s: State, action: string, random = Math.random) {
       throw Error("Ability is recovering or needs " + cost + " mana.");
     s.cooldown = bound ? Math.max(2, 5 - Math.floor(bound.control / 2)) : 4;
     s.mana -= cost;
-    if (ability === "Spirit wolf") s.summon = 3;
-    else if (ability === "Frost bind") guard = 8;
-    else if (ability === "Iron skin") guard = 12;
-    else if (ability === "Life siphon") s.hp = Math.min(s.maxHp, s.hp + 5);
-    else if (ability === "Ember lance") s.burn = 3;
+    const gift = powerByName.get(ability);
+    if (!gift) throw Error("Unknown power.");
+    const n = gift.amount;
+    let extra = 0;
+    switch (gift.effect) {
+      case "summon":
+        s.summon = n;
+        break;
+      case "guard":
+        guard = n;
+        break;
+      case "heal":
+        s.hp = Math.min(s.maxHp, s.hp + n);
+        break;
+      case "burn":
+        s.burn = n;
+        break;
+      case "burst":
+        extra = n;
+        break;
+      case "mana":
+        s.mana = Math.min(12, s.mana + n);
+        break;
+      case "stamina":
+        s.stamina = Math.min(10, s.stamina + n);
+        break;
+      case "sunder":
+        if (s.steps >= 4 || s.foe === "Keeper of Teeth") extra = n;
+        break;
+      case "drain":
+        if (s.hp <= s.maxHp / 2) {
+          extra = n;
+          s.hp = Math.min(s.maxHp, s.hp + n);
+        }
+        break;
+      case "ward":
+        guard = n;
+        s.stamina = Math.min(10, s.stamina + n);
+        break;
+    }
     const roll = die(
       12,
-      stats.magic +
-        (bound?.strength || 0) +
-        (ability === "Thunderclap" ? 4 : 0),
+      stats.magic + (bound?.strength || 0) + extra,
       0,
       random,
     );

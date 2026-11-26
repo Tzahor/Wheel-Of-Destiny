@@ -37,7 +37,7 @@ export function dial(items: Outcome[], angle: number) {
         '" stroke="#be9e62" stroke-width="1.6"/><path d="' +
         arc +
         '" fill="url(#shade)"/>' +
-        (end - start > 4
+        (end - start > 3
           ? '<g transform="translate(' +
             x +
             " " +
@@ -51,7 +51,7 @@ export function dial(items: Outcome[], angle: number) {
                 "</g>"
               : "") +
             '<text y="4" text-anchor="middle" fill="#f7eacb" font-size="' +
-            (item.name.length > 10 ? 10 : 13) +
+            (end - start < 5 ? 6 : item.name.length > 10 ? 10 : 13) +
             '" font-family="Georgia" letter-spacing=".4">' +
             item.name +
             "</text></g>"

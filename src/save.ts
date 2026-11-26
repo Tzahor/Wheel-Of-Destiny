@@ -1,4 +1,4 @@
-import { validOrigin } from "./origin.ts";
+import { validOrigin, oldFates } from "./origin.ts";
 import { affixes } from "./inventory.ts";
 import { fresh, type State } from "./engine.ts";
 import { stages, relics, routeNames, regions } from "./content.ts";
@@ -7,7 +7,7 @@ export function validate(data: unknown): State {
   const shape = fresh();
   const legacy =
     !("characterId" in data) && !("origin" in data) && !("rolls" in data);
-  const s = (
+  let s = (
     legacy
       ? { ...data, characterId: shape.characterId, origin: false, rolls: [] }
       : data
@@ -24,6 +24,11 @@ export function validate(data: unknown): State {
           v.some((x) => typeof x !== "string" || x.length > 500)))
     )
       throw Error("Invalid save field: " + k);
+  }
+  if (s.origin && Object.hasOwn(oldFates, s.rolls[1])) {
+    const rolls = [...s.rolls];
+    rolls[1] = oldFates[rolls[1]];
+    s = { ...s, rolls };
   }
   if (
     (s.phase === "thread" &&

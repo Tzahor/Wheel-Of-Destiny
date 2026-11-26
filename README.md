@@ -1,6 +1,9 @@
 # Wheel of Destiny
 An English-language fantasy RPG about a wayfarer carrying three ember seals to a failing beacon. Every new character opens on the Race Wheel. Roll one of 24 ancestries, then build your character before entering the March.
 
+## Public phone link
+[Play Wheel of Destiny](https://ashen-chronicle-wheel-of-destiny.marinepine.chatgpt.site/). Anyone with the link can play. Open once online to install and cache the game. The hosted edition saves to your device. Use Save slots → Export / Import to move a character. Open Journey → Wheel library to inspect all wheels.
+
 ## Play on Windows
 Double-click **Play Wheel of Destiny.cmd** in this folder. The launcher opens the local game in your default browser. Keep its terminal window open while playing. This workspace already contains the built game. A fresh source checkout requires Node.js 24 or newer and an internet connection for the first dependency install.
 

@@ -1,4 +1,5 @@
 import { chromium, firefox, webkit } from "playwright-core";
+import { verifyCacheUpgrade } from "./cache-upgrade.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync } from "node:fs";
@@ -55,6 +56,18 @@ try {
     );
   await p.locator("#dial").waitFor();
   await p.screenshot({ path: "qa/desktop.png", fullPage: true });
+  assert.ok((await p.locator("#dial").boundingBox()).width > 500);
+  await click("open:Wheel library");
+  for (const label of ["Power selection", "Weapon type"]) {
+    await p.locator("#wheel-list").selectOption({ label });
+    assert.equal(await p.locator("dialog .row").count(), 100);
+  }
+  await click("close");
+  assert.equal((await state()).spins, 0);
+  const cdp = await desktop.newCDPSession(p);
+  const manifest = await cdp.send("Page.getAppManifest");
+  assert.deepEqual(manifest.errors, []);
+  assert.equal(JSON.parse(manifest.data).display, "standalone");
   await click("open:Probabilities");
   assert.match(await p.locator("dialog").innerText(), /Dragon/);
   await click("close");
@@ -218,6 +231,10 @@ try {
     "Complete campaign and prestige passed through browser controls.",
   );
   assert.deepEqual(errors, []);
+  await verifyCacheUpgrade(browser, url);
+  console.log(
+    "PASS upgrade with legacy tabs open, direct Race Wheel entry and original slot preservation.",
+  );
   console.log(
     "PASS desktop and mobile layouts, saved spin, route selection, branching creation and ranking ladder, offline reload and play, authenticated cross-context restore, stale-write rejection, browser errors.",
   );
