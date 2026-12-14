@@ -22,6 +22,10 @@ export function enemyAttackBonus(s:State,heavy:boolean) {
   const growth = tier + Math.ceil(tier * curve.attackGrowth);
   return s.region + curve.attack + growth + (heavy ? 3 + Math.ceil(growth / 2) : 1);
 }
+// The number a strike or spell must reach on D20 + bonus to land a full hit; below it only grazes for 1.
+export function enemyDefense(s: State, guardian: boolean) {
+  return 13 + s.region + curves[s.difficulty].attack + (guardian ? 1 : 0);
+}
 export function changeDifficulty(s:State,mode:string) {
   if (!modes.includes(mode as Difficulty)) throw Error("Unknown difficulty.");
   if (s.phase === "fight") throw Error("Change difficulty between fights.");

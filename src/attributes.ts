@@ -4,7 +4,7 @@ import { affix, setBonus } from "./inventory.ts";
 import type { State } from "./engine.ts";
 export function attributes(s: State) {
   if (s.origin) {
-    const r = rolledStats(s.rolls,s.weaknessCleared),
+    const r = rolledStats(s.rolls,s.weaknessCleared,s.prestige),
       weapon = s.traits[7];
     const gear = weaponByName.get(weapon);
     const bonus = (stat: string) => (gear?.stat === stat ? gear.bonus : 0);

@@ -5,6 +5,7 @@ export const prefs = {
   mute: false,
   reduced: matchMedia("(prefers-reduced-motion:reduce)").matches,
   duration: 2.4,
+  quick: false,
 };
 try {
   const saved = JSON.parse(localStorage.getItem("fate-settings") || "{}");
@@ -13,7 +14,7 @@ try {
     if (typeof value === "number" && Number.isFinite(value))
       prefs[key] = Math.max(key === "duration" ? 0.3 : 0, Math.min(key === "duration" ? 5 : 1, value));
   }
-  for (const key of ["mute", "reduced"] as const)
+  for (const key of ["mute", "reduced", "quick"] as const)
     if (typeof saved?.[key] === "boolean") prefs[key] = saved[key];
 } catch {
   /* Restore defaults after a damaged preference file. */

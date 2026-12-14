@@ -26,6 +26,8 @@ export function validate(data: unknown): State {
   if (!("difficulty" in data)) s = {...s,difficulty:s.phase==="fight" ? "Easy" : "Hard"};
   if (!("adventureSpins" in data)) s = {...s,adventureSpins:0};
   if (!("lastAdventure" in data)) s = {...s,lastAdventure:""};
+  if (!("earned" in data)) s = {...s,earned:[]};
+  if (!("rematchWait" in data)) s = {...s,rematchWait:0};
   if (!("bossesDefeated" in data))
     s = { ...s, bossesDefeated: s.phase === "ending" ? 3 : s.region };
   for (const k of Object.keys(shape) as (keyof State)[]) {
@@ -87,7 +89,7 @@ export function validate(data: unknown): State {
       ].includes(s.event)) ||
     !/^[a-f0-9]{32}$/.test(s.characterId) ||
     (s.origin
-      ? !validOrigin(s.rolls, s.phase !== "creation")
+      ? !validOrigin(s.rolls, s.phase !== "creation", s.prestige)
       : s.rolls.length !== 0) ||
     s.affixes.length !== s.bag.length ||
     s.affixes.some((a) => !affixes.includes(a)) ||

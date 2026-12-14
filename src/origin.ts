@@ -1,5 +1,5 @@
 import { weaknessEffect, weaknessWheel } from "./weakness.ts";
-import { rankNames, rankedOdds, displayRank } from "./ranks.ts";
+import { rankNames, rankedOdds, displayRank, rankColor, rankInk } from "./ranks.ts";
 import { powerList, powerByName, weapons, weaponByName } from "./armory.ts";
 import { colors, type Outcome } from "./content.ts";
 type Stat =
@@ -35,9 +35,14 @@ export const races: Record<string, Partial<Record<Stat, number>>> = {
   Sylph: { speed: 4 },
   Phoenix: { fate: 1, strength: 1 },
 };
+// Unlocked by prestige: only heroes on a prestige journey can roll these. Celestials cannot evolve.
+export const prestigeRaces: Record<string, Partial<Record<Stat, number>>> = {
+  Celestial: { fate: 1, intelligence: 1, speed: 1 },
+};
+const raceBonus = (race: string) => races[race] ?? prestigeRaces[race];
 export const gifts = powerList.map((p) => p.name);
 export function racialBonus(race: string) {
-  return Object.entries(races[race] || {})
+  return Object.entries(raceBonus(race) || {})
     .map(([k, v]) => "+" + v + " " + k)
     .join(", ");
 }
@@ -128,17 +133,17 @@ export function destiny(rolls: string[]) {
   if (!rolls[1]) return 0;
   return (
     (fates.find((f) => f.name === (oldFates[rolls[1]] || rolls[1]))?.modifier ||
-      0) + (races[rolls[0]]?.fate || 0)
+      0) + (raceBonus(rolls[0])?.fate || 0)
   );
 }
 export function favor(fate: number, quality: number) {
   return Math.exp(0.35 * fate * quality);
 }
-export function originWheel(rolls: string[]): Outcome[] {
+export function originWheel(rolls: string[], prestige = 0): Outcome[] {
   const label = steps(rolls)[rolls.length];
-  return originChoices(label, rolls);
+  return originChoices(label, rolls, prestige);
 }
-export function originChoices(label: string, rolls: string[] = []): Outcome[] {
+export function originChoices(label: string, rolls: string[] = [], prestige = 0): Outcome[] {
   const ranks = rankNames(label);
   if (ranks) {
     const exponent = 1.3 - destiny(rolls) * 0.13;
@@ -149,7 +154,8 @@ export function originChoices(label: string, rolls: string[] = []): Outcome[] {
       detail: stageTitle(label, rolls) + " · " + (i + 1) + "/15",
       weight: weights[i],
       icon: "spark",
-      color: colors[i % colors.length],
+      color: rankColor(i, ranks.length),
+      ink: rankInk(rankColor(i, ranks.length)),
       rarity: "Common",
     }));
   }
@@ -173,8 +179,8 @@ export function originChoices(label: string, rolls: string[] = []): Outcome[] {
     details: string[] = [],
     weighted = true;
   if (label === "Race") {
-    names = Object.keys(races);
-    details = names.map(racialBonus);
+    names = [...Object.keys(races), ...(prestige ? Object.keys(prestigeRaces) : [])];
+    details = names.map((n) => racialBonus(n) + (prestigeRaces[n] ? ". Unlocked by prestige; cannot evolve" : ""));
     weighted = false;
   } else if (label === "Fate") {
     return fates.map((f, i) => ({
@@ -225,10 +231,17 @@ export function powers(rolls: string[]) {
     control: Number(r["Power " + (i + 1) + " control"] || 0),
   })).filter((p) => p.name);
 }
-export function rankAdjustment(r: Record<string,string>, stage: string, base: number, weaknessCleared = false) {
+// Each prestige journey adds 1 to these starting attribute ranks, up to rank 15.
+export const prestigeStages = ["Strength", "Intelligence", "Speed", "Durability", "Combat mastery"];
+export function rankAdjustment(r: Record<string,string>, stage: string, base: number, weaknessCleared = false, prestige = 0) {
   const changes: { source: string; amount: number; value: number }[] = [];
   let value = base;
-  const bonus = races[r.Race]?.[stage.toLowerCase() as Stat] || 0;
+  const lift = prestigeStages.includes(stage) ? Math.max(0, Math.min(15, base + prestige) - base) : 0;
+  if (lift) {
+    value += lift;
+    changes.push({source:"Prestige", amount:lift, value});
+  }
+  const bonus = raceBonus(r.Race)?.[stage.toLowerCase() as Stat] || 0;
   if (bonus && stage !== "Fate") {
     value += bonus;
     changes.push({source:r.Race, amount:bonus, value});
@@ -239,21 +252,26 @@ export function rankAdjustment(r: Record<string,string>, stage: string, base: nu
   }
   return {base, changes, value};
 }
-export function rolledStats(rolls: string[], weaknessCleared = false) {
+// Heroes whose five rolled attribute ranks add up to 20 or less (about 1 in 6) get starting help.
+export function underdog(rolls: string[]) {
   const r = record(rolls);
-  const score = (stage: string) => rankAdjustment(r, stage, Number(r[stage] || 0),weaknessCleared).value;
+  return prestigeStages.reduce((n, k) => n + Number(r[k] || 0), 0) <= 20;
+}
+export function rolledStats(rolls: string[], weaknessCleared = false, prestige = 0) {
+  const r = record(rolls);
+  const score = (stage: string) => rankAdjustment(r, stage, Number(r[stage] || 0),weaknessCleared,prestige).value;
   return {
     strength: score("Strength"), intelligence: score("Intelligence"),
     speed: score("Speed"), durability: score("Durability"),
     mastery: score("Combat mastery"), fist: Number(r["Fist mastery"] || 0),
   };
 }
-export function validOrigin(rolls: string[], complete: boolean) {
+export function validOrigin(rolls: string[], complete: boolean, prestige = 0) {
   const prefix: string[] = [];
   for (const value of rolls) {
     if (
       prefix.length >= steps(prefix).length ||
-      !originWheel(prefix).some((o) => o.name === value)
+      !originWheel(prefix, prestige).some((o) => o.name === value)
     )
       return false;
     prefix.push(value);

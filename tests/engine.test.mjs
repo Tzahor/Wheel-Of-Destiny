@@ -12,6 +12,7 @@ import {
   fight,
   train,
   xp,
+  choices,
 } from "../src/engine.ts";
 import { die, select, spans, landing } from "../src/wheel.ts";
 import { save, read, validate, key } from "../src/save.ts";
@@ -31,6 +32,10 @@ test("normalized wedges, boundaries and pointer landing", () => {
       const pointer = (360 - landing(p.start, p.end)) % 360;
       assert.ok(pointer >= p.start && pointer < p.end);
       assert.equal(select(set, () => pointer / 360).item.name, p.item.name);
+      for (const r of [0, 0.5, 0.999999]) {
+        const off = (360 - landing(p.start, p.end, () => r)) % 360;
+        assert.ok(off > p.start && off < p.end, "offset landing stays inside its wedge");
+      }
     }
     assert.equal(select(set, () => 0).item.name, set[0].name);
   }
@@ -281,10 +286,11 @@ test("200 seeded expeditions maintain valid saves and reach their endings", () =
           Discovery: ["search", "map", "dungeon"],
           Omen: ["risk", "bless", "curse"],
         }[s.event];
+        const open = menu.filter((c) => choices(s).some((x) => x[0] === c));
         const id =
           s.quest && s.event === "Encounter"
             ? "aid"
-            : menu[Math.floor(rng() * menu.length)];
+            : open[Math.floor(rng() * open.length)];
         choose(s, id, rng);
       } else if (s.phase === "fight")
         fight(
@@ -436,7 +442,7 @@ test("weakness odds stay exact at every fate", async () => {
 test("training preserves the floor through saves, up to maximum rank", () => {
   const s = fresh();
   while(s.phase === "creation") resolve(s, wheel(s)[0].name);
-  for (const value of ["7","7","15","15"]) {
+  for (const value of ["7","7","15"]) {
     resolve(s,"Train"); resolve(s,"Strength");
     validate(s);
     const old = Number(record(s.rolls).Strength);
@@ -447,6 +453,8 @@ test("training preserves the floor through saves, up to maximum rank", () => {
     resolve(s,value); assert.equal(s.phase,"road"); assert.equal(s.lastRank,Number(value));
     assert.equal(record(s.rolls).Strength,value); validate(s);
   }
+  resolve(s,"Train");
+  assert.ok(!wheel(s).some(o=>o.name==="Strength"),"a rank-15 attribute leaves the Training Wheel");
 });
 test("bounty and fight prizes resume in order; armory grants mastery and friends change odds", () => {
   let s = fresh("Traveler",false);
@@ -491,7 +499,7 @@ test("adventure feedback explains actual checks, blessings and awarded relic pro
   resolve(vault,"Discovery");
   const success = choose(vault,"search",()=>0.99);
   assert.equal(success.title,"Vault opened");
-  assert.match(success.detail,/against 10/);
+  assert.match(success.detail,/needed 10/);
   const crown = resolve(vault,"Ember crown",()=>0);
   assert.match(crown,/Legendary relic.*5 base damage.*Keen.*2 extra damage.*Equip at level 2/);
   assert.ok(vault.log[0].includes(crown));
@@ -698,7 +706,7 @@ test("only road rolls count toward scaling and suppress the last adventure acros
       return hero;
     };
     const a=enter(0),b=enter(32);
-    assert.equal(b.enemyMax-a.enemyMax,dungeon ? 15 : 12);
+    assert.equal(b.enemyMax-a.enemyMax,15);
     fight(a,"strike",()=>0);fight(b,"strike",()=>0);
     assert.equal(a.hp-b.hp,3);
     a.turn=b.turn=2;
@@ -808,7 +816,10 @@ test("postgame rematches follow 10, 15, 20, 20 fights and stay due after defeat"
     }
     assert.deepEqual(wheel(hero).map(o=>o.name),["Final Boss"]);
     resolve(hero,"Final Boss");hero.hp=1;hero.wards=0;fight(hero,"strike",()=>0);
-    assert.equal(hero.phase,"road");assert.ok(rematchReady(hero));
+    assert.equal(hero.phase,"road");assert.ok(!rematchReady(hero),"a lost rematch waits three road spins");
+    assert.ok(wheel(hero).length>1);
+    for(let i=0;i<3;i++){Object.assign(hero,{phase:"road",event:"",steps:0});resolve(hero,"Encounter");}
+    hero.phase="road";hero.event="";hero=validate(hero);assert.ok(rematchReady(hero));
     resolve(hero,"Final Boss");assert.equal(hero.foe,finalBoss);hero.enemyHp=1;
     fight(hero,"strike",()=>.99);resolve(hero,"Claim a purse");assert.equal(hero.phase,"ending");
   }
@@ -836,4 +847,115 @@ test("weapon and power count wedges read as outcomes", () => {
   const s = fresh();
   for (const choice of ["Human", "Ordinary fate"]) resolve(s, choice);
   assert.equal(wheel(s).find((w) => w.name === "0").label, "No powers");
+});
+test("strikes must beat the enemy's defense, so a strong hero can still miss", async () => {
+  const { enemyDefense } = await import("../src/difficulty.ts");
+  const hero = { ...fresh("Scout", false), phase: "fight", foe: "Ash Marauder", enemyHp: 200, enemyMax: 200 };
+  const aim = Math.floor(attributes(hero).attack / 2), defense = enemyDefense(hero, false);
+  assert.equal(defense, 14); // Hard, first region, road enemy.
+  const swing = (raw) => { const h = structuredClone(hero); fight(h, "strike", () => (raw - 1) / 20 + 0.001); return h.lastDealt; };
+  const short = defense - aim - 1;
+  if (short >= 2) assert.equal(swing(short), 1, "a roll just short of defense only grazes");
+  assert.ok(swing(Math.max(2, defense - aim)) > 1, "meeting defense lands a full hit");
+  assert.ok(enemyDefense({ ...hero, region: 4, difficulty: "Brutal" }, true) > defense);
+});
+
+test("ranked wheels darken from parchment to ember with readable captions", async () => {
+  const { originChoices } = await import("../src/origin.ts");
+  const light = (c) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); return 0.299 * r + 0.587 * g + 0.114 * b; };
+  for (const stage of ["Strength", "Weapon mastery", "Fist mastery"]) {
+    const wheel = originChoices(stage);
+    assert.equal(wheel.length, 15, stage);
+    assert.equal(wheel[0].color, "#f3e6c2");
+    assert.equal(wheel.at(-1).color, "#2e0f12");
+    for (let i = 1; i < wheel.length; i++) assert.ok(light(wheel[i].color) < light(wheel[i - 1].color), stage + " rank " + (i + 1) + " is darker");
+    // Dark ink on pale wedges, cream on deep ones, so every caption keeps contrast.
+    for (const w of wheel) assert.equal(w.ink, light(w.color) > 150 ? "#1b1a14" : "#f7eacb");
+  }
+});
+
+test("a good fate favors Treasure and Train on the road, not Discovery, and relics do not shift the odds", () => {
+  const odds = (fate, equip) => {
+    const s = fresh("Alden", false); s.spins = 1; s.rolls = ["Human", fate];
+    if (equip) { s.bag = [equip]; s.equipped = equip; }
+    return Object.fromEntries(spans(wheel(s)).map((w) => [w.item.name, w.percent]));
+  };
+  const plain = odds("Ordinary fate"), chosen = odds("Chosen one");
+  for (const name of ["Treasure", "Train", "Sanctuary"]) assert.ok(chosen[name] > plain[name], name);
+  assert.ok(chosen.Discovery <= plain.Discovery);
+  assert.ok(chosen.Battle < plain.Battle && chosen.Battle > 5, "fate thins battles without removing them");
+  assert.deepEqual(odds("Ordinary fate", "Dawnstar"), plain);
+});
+
+test("playtest fixes: fifth guardian advances the chapter, no repeat guardians before the finale, Sovereign heals",async()=>{
+  const {regions}=await import("../src/content.ts");
+  const {continueJourney,finalBoss}=await import("../src/engine.ts");
+  const hero={...fresh("Vale",false),phase:"fight",region:3,bossesDefeated:4,foe:regions[3].boss,enemyHp:1,enemyMax:30};
+  fight(hero,"strike",()=>.99);
+  assert.equal(hero.bossesDefeated,5);
+  assert.equal(hero.region,4,"the fifth kill still breaks the region seal");
+  validate(hero);
+  const road={...fresh("Vale",false),phase:"enemy",steps:4,bossesDefeated:5};
+  assert.ok(!wheel(road).some(o=>o.name===regions[road.region].boss),"no guardian between the fifth kill and the Sovereign");
+  const finale={...fresh("Vale",false),phase:"fight",foe:finalBoss,enemyHp:1,enemyMax:100,bossesDefeated:5,hp:3};
+  fight(finale,"strike",()=>.99);
+  assert.equal(finale.hp,finale.maxHp);
+  finale.hp=2;finale.phase="ending";finale.prizes=[];finale.activity="";finale.resume="road";
+  continueJourney(finale);
+  assert.equal(finale.hp,finale.maxHp);
+});
+
+test("playtest fixes: prestige keeps achievements, bestiary and permadeath, and offers Celestial",async()=>{
+  const {prestigeHero,achievements}=await import("../src/engine.ts");
+  const won={...fresh("Vale",true),phase:"ending",campaignWon:true,spins:40,wins:6,permadeath:true,visited:["Ash Marauder"]};
+  const next=prestigeHero(won);
+  assert.equal(next.prestige,1);assert.equal(next.permadeath,true);assert.deepEqual(next.visited,["Ash Marauder"]);
+  assert.ok(achievements(next).find(a=>a.name==="Blooded blade").earned);
+  assert.ok(wheel(next).some(o=>o.name==="Celestial"),"prestige race wheel offers Celestial");
+  assert.ok(!wheel(fresh("Vale",true)).some(o=>o.name==="Celestial"));
+  validate(next);
+  assert.throws(()=>prestigeHero(fresh("Vale",true)));
+});
+
+test("playtest fixes: XP messages match XP granted, curse ticks on every road spin, Bloodbound cost counts as damage taken",()=>{
+  const hero={...fresh("Vale",false),phase:"fight",foe:"Ash Marauder",enemyHp:1,enemyMax:8};
+  const before=hero.xp;
+  fight(hero,"strike",()=>.99);
+  assert.equal(hero.xp-before,19);
+  const cursed={...fresh("Vale",false),curse:3};
+  resolve(cursed,"Encounter");
+  assert.equal(cursed.curse,2);
+  const bled={...fresh("Vale",false),phase:"fight",foe:"Ash Marauder",enemyHp:200,enemyMax:200,bag:["Iron glaive"],affixes:["Bloodbound"],equipped:"Iron glaive"};
+  assert.equal(affix(bled),"Bloodbound");
+  const hpBefore=bled.hp;
+  fight(bled,"strike",()=>.01);
+  assert.equal(hpBefore-bled.hp,bled.lastTaken,"health paid to Bloodbound shows as taken");
+  assert.ok(bled.lastTaken>=2);
+});
+
+test("design changes: prestige ranks, underdog help, temper cost, potions, late treasure, misses, guardians, rest",async()=>{
+  const {rankAdjustment,underdog}=await import("../src/origin.ts");
+  const {potionHeal,choices}=await import("../src/engine.ts");
+  const {temperCost}=await import("../src/inventory.ts");
+  const {regions}=await import("../src/content.ts");
+  assert.equal(rankAdjustment({},"Strength",7,false,2).value,9);
+  assert.equal(rankAdjustment({},"Strength",14,false,3).value,15,"prestige stops at rank 15");
+  assert.equal(rankAdjustment({},"Fate",7,false,2).value,7);
+  const weak=fresh("Low");let n=0;
+  while(weak.phase==="creation"){const w=wheel(weak);resolve(weak,(steps(weak.rolls)[weak.rolls.length]||"").match(/^(Strength|Intelligence|Speed|Durability|Combat mastery)$/)?"1":w[0].name);if(++n>40)break;}
+  assert.ok(underdog(weak.rolls));assert.equal(weak.skill,2);assert.equal(weak.potions,3);
+  const hero=fresh("Smith",false);hero.gold=100;
+  assert.equal(temperCost(hero),15);manage(hero,"upgrade");assert.equal(temperCost(hero),20);assert.equal(hero.gold,85);
+  hero.maxHp=80;assert.equal(potionHeal(hero),24);
+  const rich=fresh("Rich",false);rich.phase="loot";
+  rich.bag=wheel(rich).map(o=>o.name);rich.affixes=rich.bag.map(()=>"");
+  assert.deepEqual(wheel(rich).map(o=>o.name),["Royal purse","Moon shard cache","Master smith"]);
+  resolve(rich,"Master smith");assert.equal(rich.upgrades,1);
+  const foe={...fresh("Aim",false),phase:"fight",foe:"Ash Marauder",enemyHp:50,enemyMax:50,power:99};
+  fight(foe,"strike",()=>.12);assert.equal(foe.enemyHp,50,"a natural 3 misses even with huge Attack");
+  const after={...fresh("Late",false),campaignWon:true,phase:"enemy",steps:4};
+  const seen=new Set();for(let k=0;k<5;k++){after.bossesDefeated=10+k;seen.add(wheel(after)[0].name);}
+  assert.equal(seen.size,regions.length,"post-victory guardians rotate through every chapter");
+  const rest={...fresh("Calm",false),phase:"choice",event:"Sanctuary"};
+  assert.ok(!choices(rest).some(c=>c[0]==="rest"));rest.hp--;assert.ok(choices(rest).some(c=>c[0]==="rest"));
 });

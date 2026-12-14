@@ -3,6 +3,8 @@ export type Rarity =
 export interface Outcome {
   name: string;
   label?: string;
+  // Caption colour; light wedges need dark text.
+  ink?: string;
   weight: number;
   icon: string;
   color: string;
@@ -64,11 +66,11 @@ export const paths: Outcome[] = [
     icon: "star",
     color: colors[5],
     rarity: "Epic",
-    detail: "Gain luck, risk a D100 roll for gold, or accept a curse for moon shards.",
+    detail: "Choose one: +1 luck for good, a D100 gamble (win 18 gold or lose 4 health), or the Curse Wheel, which trades mana, gold or health for moon shards.",
   },
   { name: "Evolve", weight: 4, icon: "star", color: "#68527e", rarity: "Epic",
-    detail: "Evolve once into a form of your race. Rarer forms grant larger permanent bonuses." },
-  { name: "Train", weight: 12, icon: "spark", color: "#54694a", rarity: "Uncommon",
+    detail: "Evolve once into a form of your race. Every form grants a permanent bonus to Power, wards, Luck or health, and rarer forms grant more. Leaves the wheel after you evolve." },
+  { name: "Train", weight: 18, icon: "spark", color: "#54694a", rarity: "Uncommon",
     detail: "Practice one attribute. Your current rank is the lowest possible result." },
 ];
 export const regions = [

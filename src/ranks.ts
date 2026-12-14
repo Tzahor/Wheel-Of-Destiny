@@ -141,6 +141,9 @@ export function rankNames(stage: string) {
   return ranks[stage.replace(/^Power \d+ (strength|control)$/, "Power $1")];
 }
 export function displayRank(stage: string, value: string) {
+  // Saved rolls keep the wedge names "Yes", "No" and "0"; players read outcomes.
+  if (stage === "Weapon") return value === "Yes" ? "Armed" : value === "No" ? "Unarmed" : value;
+  if (stage === "Power count") return value === "0" ? "No powers" : value === "1" ? "1 power" : value + " powers";
   const title = rankNames(stage)?.[Number(value) - 1];
   return title ? title + " (" + value + "/15)" : value;
 }
@@ -149,6 +152,19 @@ export function displayRank(stage: string, value: string) {
 export function rankedOdds(shape: number[]) {
   const total = shape.reduce((a, b) => a + b, 0);
   return shape.map((n) => 2 + ((100 - 2 * shape.length) * n) / total);
+}
+
+// Ranked wheels run from pale parchment (rank 1) through brass to deep ember (top rank).
+const rampStops = ["#f3e6c2", "#d9b46a", "#b07436", "#7a2f24", "#2e0f12"].map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
+export function rankColor(index: number, count: number) {
+  const x = (count > 1 ? index / (count - 1) : 0) * (rampStops.length - 1);
+  const k = Math.min(rampStops.length - 2, Math.floor(x));
+  return "#" + rampStops[k].map((v, i) => Math.round(v + (rampStops[k + 1][i] - v) * (x - k)).toString(16).padStart(2, "0")).join("");
+}
+// Dark ink on light wedges, cream on dark ones.
+export function rankInk(color: string) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#1b1a14" : "#f7eacb";
 }
 
 export function rankTier(rank: number) {

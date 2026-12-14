@@ -6,6 +6,8 @@ export const affixes = ["Keen", "Warded", "Fortunate", "Bloodbound"];
 export function requiredLevel(name: string) {
   return 1 + Math.floor(relics.indexOf(name) / 3);
 }
+// Each temper costs 5 gold more than the last, so late-game gold can't become endless damage.
+export const temperCost = (s: State) => 15 + 5 * s.upgrades;
 export function affix(s: State, name = s.equipped) {
   return s.affixes[s.bag.indexOf(name)] || "";
 }
@@ -115,8 +117,8 @@ export function manage(s: State, action: string, item = "") {
       s.enchanted = true;
       return;
     case "upgrade":
-      if (s.gold < 15) throw Error("Insufficient gold.");
-      s.gold -= 15;
+      if (s.gold < temperCost(s)) throw Error("Insufficient gold.");
+      s.gold -= temperCost(s);
       s.upgrades++;
       return;
     default:

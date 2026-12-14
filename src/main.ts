@@ -1,25 +1,25 @@
 import { modes, changeDifficulty } from "./difficulty.ts";
 import changelog from "../CHANGELOG.md?raw";
-import { affinityText } from "./enemies.ts";
+import { affinityText, enemyDamage, roadEnemies } from "./enemies.ts";
 import { evolutionRace, evolutionWheel, lineages } from "./evolution.ts";
 import { weaponPicture } from "./weapon-art.ts";
 import { weaponByName, powerByName } from "./armory.ts";
-import { threadIntro } from "./threads.ts";
+import { threadIntro, threadWheel } from "./threads.ts";
 import { activityTitle, rankOf } from "./adventure.ts";
 import { rankNames, rankTier } from "./ranks.ts";
 import { escapeText as esc } from "./markup.ts";
 import { stageTitle, characterRolls } from "./origin.ts";
-import { isBoss, damageBonus, gear } from "./engine.ts";
+import { isBoss, damageBonus, gear, finalBoss } from "./engine.ts";
 import { catalog } from "./catalog.ts";
 import { rankings, register, score, publishCharacter, globalRankings } from "./ladder.ts";
 import { weaknessDescription } from "./weakness.ts";
 import { originChoices, rankAdjustment, steps, record, powers, racialBonus } from "./origin.ts";
 import { powerCost } from "./engine.ts";
-import { saleItems, bulkSell, confirmRelicSale, weaponSalePrice, relicSalePrice, equipOwnedWeapon, relicDescription, affix, requiredLevel, manage, setBonus } from "./inventory.ts";
+import { saleItems, bulkSell, confirmRelicSale, weaponSalePrice, relicSalePrice, equipOwnedWeapon, relicDescription, affix, requiredLevel, manage, setBonus, temperCost } from "./inventory.ts";
 import { attributes, attributeEffect, attributeGuide } from "./attributes.ts";
 import gameStyles from "./style.css?inline";
 import {
-  fresh, continueJourney, rematchReady,
+  fresh, continueJourney, rematchReady, achievements, prestigeHero, potionHeal,
   region,
   wheel,
   resolve,
@@ -134,6 +134,7 @@ const navGroups = [
     ["Changelog", "scroll"],
   ],
 ] as const;
+const navLabels: string[] = [...navGroups.flatMap(([, ...links]) => links.map(([label]) => label)), "Save slots", "Settings"];
 function btn(label: string, act: string, cls = "quiet", extra = "") {
   return (
     '<button class="' +
@@ -148,10 +149,12 @@ function btn(label: string, act: string, cls = "quiet", extra = "") {
   );
 }
 function nav(label: string, symbol: string) {
+  const badge = label === "Skill tree" && s.skill ? '<b class="badge" aria-label="' + s.skill + ' unspent">' + s.skill + "</b>" : "";
   return btn(
-    icon(symbol) + "<span>" + label + "</span>",
+    icon(symbol) + "<span>" + label + "</span>" + badge,
     "open:" + label,
     "navitem " + ((screen || "Adventure") === label ? "selected" : ""),
+    (screen || "Adventure") === label ? 'aria-current="page"' : "",
   );
 }
 function persist() {
@@ -229,6 +232,7 @@ async function pullCloud() {
 function rematchProgress() {
   if (s.phase === "ending" || s.resume === "ending") return "The Sovereign of Ash is defeated.";
   if (rematchReady(s)) return "The Sovereign of Ash has returned for a rematch.";
+  if (s.rematchWait) return "The Sovereign of Ash is gathering strength. It returns after " + s.rematchWait + (s.rematchWait === 1 ? " more road spin." : " more road spins.");
   return s.rematchFights + " / " + (s.rematchGoal || 10) + " fights until the Sovereign returns.";
 }
 const title = () =>
@@ -245,7 +249,7 @@ const title = () =>
           ? s.steps >= 4
             ? "The Boss Wheel"
             : "The Enemy Wheel"
-          : "The Fate Wheel";
+          : "The Road Wheel";
 function stat(
   label: string,
   n: number,
@@ -275,16 +279,31 @@ function strikeRange(attack: number) {
 }
 function combatSummary() {
   const stats = attributes(s);
-  return "<h3>Combat ratings</h3>" + row("Attack", String(stats.attack)) +
-    row("Strike damage", strikeRange(stats.attack) + " on a normal hit") +
-    "<p>D6 + " + stats.attack + " Attack + " + gear(s) + " relic damage + " + s.upgrades +
+  return row("Attack", String(stats.attack)) +
+    row("Strike damage", strikeRange(stats.attack) + " on a hit") +
+    '<details class="formula-help"><summary>How strikes work</summary><p>To hit, roll D20 + ' + Math.floor(stats.attack / 2) +
+    " (half your Attack) and reach the enemy's defense. Damage is D6 + " + stats.attack + " Attack + " + gear(s) + " relic + " + s.upgrades +
     " temper + " + (s.enchanted ? 3 : 0) + " enchant. A critical hit deals ×" + stats.criticalDamage +
-    " damage. A graze deals 1 and a natural 1 misses.</p>";
+    " damage. Falling short of defense grazes for 1, and a natural 1 to 3 always misses.</p></details>";
+}
+const originStats = ["strength", "intelligence", "speed", "durability", "combatMastery", "dexterity", "constitution"];
+const combatOrder = ["magic", "armor", "resistance", "dodge", "critical", "criticalDamage", "luck"];
+const statOrder = (k: string) => (combatOrder.includes(k) ? combatOrder.indexOf(k) : combatOrder.length);
+const weaponStages = ["Weapon", "Weapon type", "Weapon mastery", "Fist mastery"];
+// One weapon line: the weapon and the mastery that actually applies to it.
+function weaponRow() {
+  const weapon = s.traits[7] || "Unarmed";
+  if (weapon === "Unarmed") {
+    const rolled = Number(record(s.rolls)["Fist mastery"] || 0);
+    const fist = rolled ? rankAdjustment(record(s.rolls), "Fist mastery", rolled, s.weaknessCleared, s.prestige).value : 0;
+    return row("Weapon", "Unarmed · Fist mastery " + (fist ? esc(rankNames("Fist mastery")[fist - 1]) + rankMeter(fist) : "untrained"));
+  }
+  return row("Weapon", esc(weapon) + " · " + (s.weaponMastery ? esc(rankNames("Weapon mastery")[s.weaponMastery - 1]) + rankMeter(s.weaponMastery) : "untrained"));
 }
 function guide() {
   const descriptions = Object.keys(attributeGuide).map(stage => [stage,attributeEffect(stage,s.origin)]);
   descriptions.push(
-    ["Attack","Adds to the D20 to hit and the D6 damage roll on a strike."],
+    ["Attack","Half of it adds to the D20 to hit; all of it adds to the D6 damage roll on a strike."],
     ["Magic","Adds to the hit and damage rolls for basic casts and the damage roll for learned powers."],
     ["Critical","Each point adds one critical face to the D20 for strikes and basic casts. Critical Damage is the multiplier."],
     ["Armor and Resistance","Armor reduces incoming damage every turn. Resistance reduces heavy blows further."],
@@ -302,16 +321,16 @@ function guide() {
 function rankMeter(rank: number, effective = false) {
   if (!rank && !effective) return "";
   const outside = rank < 1 || rank > 15;
-  const description = outside ? rank + " effective · outside the 1–15 roll range" : rank + " / 15";
+  const description = outside ? "Rank " + rank + " · modifiers move it " + (rank < 1 ? "below" : "above") + " the 1–15 scale" : rank + " / 15";
   return '<div class="rank-meter" role="meter" aria-label="Attribute rank" aria-valuemin="0" aria-valuemax="15" aria-valuenow="' +
     Math.min(15,rank) + '" aria-valuetext="' + description + '"><strong>' + description + '</strong><div aria-hidden="true">' +
     Array.from({length:15}, (_,i) => '<i class="' + (i < rank ? "lit" : "") + '"></i>').join("") + '</div></div>';
 }
 function rankTitle(stage: string, value: number) {
-  return rankNames(stage)?.[value - 1] ?? (value === 0 ? "Below rank 1" : "Beyond rank 15");
+  return rankNames(stage)?.[value - 1] ?? (value < 1 ? "Unranked" : "Past the top rank");
 }
 function lastAdjustment() {
-  return rankAdjustment(record(s.rolls), s.lastStage, s.lastRank, s.weaknessCleared);
+  return rankAdjustment(record(s.rolls), s.lastStage, s.lastRank, s.weaknessCleared, s.prestige);
 }
 function signed(amount: number) {
   return amount > 0 ? "+" + amount : String(amount);
@@ -321,6 +340,10 @@ function rankBreakdown(adjustment: ReturnType<typeof rankAdjustment>) {
     adjustment.changes.map(c => esc(c.source) + ' ' + signed(c.amount)).join(' · ') +
     ' → ' + adjustment.value + '</p>';
 }
+// Log lines end with "(roll: …)"; show that formula small so the outcome reads first.
+function prose(text: string) {
+  return esc(text).replace(/ ?\((roll: [^)]*)\)/g, ' <small class="formula">$1</small>');
+}
 const row = (l: string, r: string) =>
     '<div class="row"><span>' + l + "</span><strong>" + r + "</strong></div>";
 function characterRollRow(stage: string, value: string, hero: State) {
@@ -329,14 +352,21 @@ function characterRollRow(stage: string, value: string, hero: State) {
     return row(stage, esc(value === "None" ? "No weakness" : value) + '<small>' + esc(hero.weaknessCleared ? "Starting penalty cleared by training." : weaknessDescription(value)) + '</small>');
   if (/^Power \d+$/.test(stage) && powerByName.has(value)) return row(esc(stage),esc(value) + "<small>" + esc(powerByName.get(value)!.detail) + "</small>");
   const base = Number(value.match(/\((\d+)\/15\)$/)?.[1] || 0);
-  const adjusted = rankAdjustment(record(rolls), stage, base, hero.weaknessCleared);
+  const adjusted = rankAdjustment(record(rolls), stage, base, hero.weaknessCleared, hero.prestige);
   if (base && adjusted.changes.length)
     return row(esc(stage), esc(rankTitle(stage, adjusted.value)) + rankMeter(adjusted.value,true) + rankBreakdown(adjusted));
-  return row(esc(stage), esc(value) + rankMeter(base));
+  // The meter already shows "n / 15", so name the rank without repeating the number.
+  return row(esc(stage), esc(base ? rankTitle(stage, base) : value) + rankMeter(base));
+}
+function plural(n: number, word: string) {
+  return n + " " + word + (n === 1 ? "" : "s");
 }
 function trainingTrack() {
   const floor = rankOf(s, s.training);
-  return '<details class="training-track" open><summary>Current rank ' + floor + ' / 15</summary><ol>' +
+  const effective = rankAdjustment(record(s.rolls), s.training, floor, s.weaknessCleared, s.prestige);
+  return '<details class="training-track" open><summary>Current rank ' + effective.value + ' / 15' +
+    (effective.changes.length ? " · " + esc(rankTitle(s.training, effective.value)) + "</summary>" + rankBreakdown(effective) +
+      "<p>The wheel shows rolled ranks. Your modifiers apply after it lands.</p><ol>" : "</summary><ol>") +
     rankNames(s.training).map((name,i) => '<li>' + (i+1 < floor ? '<del>' + esc(name) + '</del>' : esc(name)) +
       (i+1 === floor ? ' · current' : '') + '</li>').join("") + '</ol></details>';
 }
@@ -354,8 +384,12 @@ function rail() {
     esc(s.traits[2] || "traveler") +
     "</p><small>Level " +
     s.level +
+    (s.prestige ? ' · <span class="prestige" aria-label="Prestige ' + s.prestige + '">★ ' + s.prestige + "</span>" : "") +
     "</small></div></div>" +
-    (s.lastRank ? "<p>" + esc(lastAdjustment().changes.length ? rankTitle(s.lastStage,lastAdjustment().value) : s.last) + "</p>" + rankMeter(lastAdjustment().value,true) : "") +
+    // During creation the card is a running sheet of every roll so far.
+    (s.phase === "creation" && s.origin && s.rolls.length
+      ? '<dl class="sheet">' + characterRolls(s.rolls).map(([k, v]) => "<dt>" + esc(k) + "</dt><dd>" + esc(v) + "</dd>").join("") + "</dl>"
+      : "") +
     stat("Health", s.hp, s.maxHp, "red", "heart") +
     stat("Mana", s.mana, 12, "blue", "drop") +
     stat("Experience", s.xp, s.level * 20, "gold", "spark") +
@@ -380,21 +414,41 @@ function rail() {
     btn("↗", "open:Quest journal", "mini", 'aria-label="Open chronicle"') +
     "</div>" +
     s.log
-      .slice(0, 2)
-      .map((l, i) => "<p><b>✦</b><span>" + esc(l) + "</span></p>")
+      .slice(0, 1)
+      .map((l) => "<p><b>✦</b><span>" + prose(l) + "</span></p>")
       .join("") +
     "</section></aside>"
   );
+}
+// One label per kind of wheel, so the eyebrow says what the spin is for.
+function wheelCategory() {
+  if (s.phase === "creation") return "CREATION";
+  if (s.phase === "road") return "ROAD";
+  if (s.phase === "enemy" || s.phase === "thread") return "ENCOUNTER";
+  if (s.activity === "Training" || s.activity === "Practice") return "TRAINING";
+  return "REWARD";
+}
+const stanceEffects: Record<string, string> = {
+  Balanced: "standard odds",
+  Cautious: "fewer battles, advantage in vaults",
+  Bold: "more battles, +4 victory gold, disadvantage in vaults",
+};
+// Every effect currently bending the odds, shown where the player spins.
+function modifiers() {
+  const list: string[] = [];
+  if (s.phase === "road" && s.route !== "Balanced") list.push("Stance · " + s.route + ": " + stanceEffects[s.route]);
+  if (s.weather) list.push(s.weather + " · " + (threadWheel("World Event").find((o) => o.name === s.weather)?.detail ?? ""));
+  if (s.curse) list.push("Curse · Battle is more likely for " + s.curse + (s.curse === 1 ? " more spin" : " more spins"));
+  if (s.friendRolls) list.push("Companion · favours you on " + s.friendRolls + (s.friendRolls === 1 ? " more eligible spin" : " more eligible spins"));
+  return list.length
+    ? '<ul class="modifiers" aria-label="Active effects">' + list.map((m) => "<li>" + esc(m) + "</li>").join("") + "</ul>"
+    : "";
 }
 function wheelCard() {
   const items = wheel(s);
   return (
     '<section class="card wheelcard"><div class="wheelhead"><div class="eyebrow"><i></i> ' +
-    (s.phase === "creation"
-      ? "CHARACTER CREATION"
-      : s.phase === "road"
-        ? "EXPLORATION WHEEL"
-        : "DESTINY WHEEL") +
+    wheelCategory() +
     " <i></i></div><h2>" +
     esc(title()) +
     "</h2><p>" +
@@ -418,16 +472,16 @@ function wheelCard() {
     '</div><div class="controls">' +
     btn(icon("wheel", 19) + " Spin the wheel", "spin", "primary") +
     btn(
-      icon("compass", 15) + " " + s.route + " path ▾",
+      icon("compass", 15) + " Stance: " + s.route + " ▾",
       "open:Travel stance",
       "stance",
       s.phase === "road" ? "" : "hidden",
     ) +
-    '</div>' + (s.activity === 'Practice' ? trainingTrack() : '') + (s.friendRolls ? '<p>Companion advantage · ' + s.friendRolls + ' eligible rolls left</p>' : '') + '<div class="wheelfoot"><span>' +
+    '</div>' + (s.activity === 'Practice' ? trainingTrack() : '') + modifiers() + '<div class="wheelfoot"><span>' +
     icon("spark", 13) +
     " " +
-    items.length +
-    " outcomes</span>" +
+    plural(items.length, "outcome") +
+    "</span>" +
     btn("View probabilities ↗", "open:Probabilities", "link") +
     "</div></section>"
   );
@@ -479,27 +533,31 @@ function encounterCard() {
         ? "The enemy draws back for a heavy blow."
         : "Your foe advances. Choose your next move.";
     story += " " + affinityText(s.foe);
+    const matchup = (type: "physical" | "magic") => {
+      const pct = enemyDamage(s.foe, type, 100) - 100;
+      return pct ? ' <em class="chip ' + (pct > 0 ? "weak" : "resist") + '">' + (pct > 0 ? "+" : "−") + Math.abs(pct) + "%</em>" : "";
+    };
     actions =
       [
-        ["strike", "Strike · D6"],
-        ...(!s.origin || s.traits[9] ? [["magic", "Cast · 3 mana"]] : []),
+        ["strike", "Strike · physical", matchup("physical")],
+        ...(!s.origin || s.traits[9] ? [["magic", "Cast · magic · 3 mana", matchup("magic")]] : []),
         ...gifts.map((p, i) => [
           "gift-" + i,
           p.name +
             (s.cooldown
-              ? " · " + s.cooldown + " turns"
+              ? " · " + plural(s.cooldown, "turn")
               : " · " + powerCost(s, p.control) + " mana"),
         ]),
         ...(s.traits[9] && !gifts.some((p) => p.name === s.traits[9])
-          ? [["skill", s.traits[9] + " · " + powerCost(s) + " mana"]]
+          ? [["skill", s.traits[9] + (s.cooldown ? " · " + plural(s.cooldown, "turn") : " · " + powerCost(s) + " mana")]]
           : []),
         ["guard", "Guard · +4 mana"],
-        ["dodge", "Dodge · " + s.stamina + " stamina"],
-        ["potion", "Heal · " + s.potions + " potions"],
+        ["dodge", "Dodge · 3 stamina"],
+        ["potion", "Heal " + potionHeal(s) + " · " + plural(s.potions, "potion")],
       ]
-        .map(([id, l]) =>
+        .map(([id, l, chip = ""]) =>
           btn(
-            esc(l),
+            esc(l) + chip,
             "fight:" + id,
             id === "strike" ? "primary" : "quiet",
             (id === "magic" && s.mana < 3) ||
@@ -528,7 +586,8 @@ function encounterCard() {
         Discovery: "A half-buried door carries the seal of the vanished court.",
         Sanctuary:
           "Warm light spills through the branches of an ancient shrine.",
-        Omen: "A wandering star comes to rest above your palm.",
+        Omen:
+          "A wandering star comes to rest above your palm. Luck improves vault checks and treasure odds. Challenging fate rolls D100 plus your luck and needs 45. The Curse Wheel trades mana, gold or health for moon shards, and battles grow more likely while the curse lasts.",
       } as Record<string, string>
     )[s.event];
     actions = choices(s)
@@ -548,9 +607,11 @@ function encounterCard() {
     story =
       s.phase === "dead"
         ? "The March remembers your name. Begin a new chronicle in another slot."
-        : s.rep >= 3
-          ? "The pilgrims carry your flame to every village. The road is safe again."
-          : "From the Last Beacon, your flame lights the sleeping kingdom.";
+        : s.rematchGoal
+          ? "The Sovereign of Ash falls once more at " + region(s).landmark.replace(/^The /, "the ") + ". Its embers scatter, but they will gather again."
+          : s.rep >= 3
+            ? "The pilgrims carry your flame to every village. The road is safe again."
+            : "From " + region(s).landmark.replace(/^The /, "the ") + ", your flame lights the sleeping kingdom.";
     actions =
       s.phase === "dead"
         ? btn("Open save slots", "open:Save slots")
@@ -559,22 +620,17 @@ function encounterCard() {
   return (
     '<section class="card encounter' + (s.phase === "fight" ? " combat" : "") + '"><div class="eyebrow">' +
     (s.phase === "fight" ? "TURN " + (s.turn + 1) : "THE CHRONICLE") +
-    '</div><div class="scene ' +
-    art +
-    '"></div><h2>' +
+    "</div>" + (art ? '<div class="scene ' + art + '"></div>' : "") + "<h2>" +
     esc(head) +
     "</h2><p>" +
     esc(story) +
-    '</p>' + (s.phase === "fight" ? exchangePanel() : "") + '<div class="actions">' +
+    '</p>' + (s.phase === "fight" ? exchangePanel() + '<div class="resources">' + stat("Mana", s.mana, 12, "blue", "drop") +
+      stat("Stamina", s.stamina, 10, "gold", "leaf") + "</div>" : "") + '<div class="actions">' +
     actions +
     "</div>" +
     diceTray() +
-    '<p class="roll">' +
-    s.log
-      .slice(0, s.phase === "fight" ? 2 : 1)
-      .map(esc)
-      .join("<br>") +
-    "</p></section>"
+    (s.phase === "fight" && s.turn ? '<p class="roll">' + s.log.slice(0, 2).map(prose).join("<br>") + "</p>" : "") +
+    "</section>"
   );
 }
 function render() {
@@ -611,7 +667,7 @@ function draw() {
     '<main><header class="top"><div>' +
     btn(icon("menu"), "menu", "mobile-menu", 'aria-label="Navigation"') +
     icon("compass", 15) +
-    ' <span>Chronicle</span><b>›</b> <em class="here">Adventure</em></div><aside><span class="money">' +
+    ' <span>Chronicle</span><b>›</b> <em class="here">' + (navLabels.includes(screen) ? screen : "Adventure") + '</em></div><aside><span class="money">' +
     icon("coin", 16) +
     " Gold " +
     s.gold +
@@ -660,10 +716,11 @@ async function loadGlobalLadder() {
       row("Race",esc(entry.race)) + row("Level",String(entry.level)) + row("Victories",String(entry.wins)) +
       "</details>").join("") || "<p>No characters on this page yet.</p>") +
       (page ? btn("Previous","ladder-prev") : "") + (more ? btn("Next","ladder-next") : "");
-  } catch { target.textContent = "Global standings are unavailable. Reconnect and press Refresh."; }
+  } catch { target.innerHTML = "<p>Couldn't reach the leaderboard. Your snapshots on this device are below.</p>" + btn("Try again","ladder-refresh"); }
 }
 function show(page: string, detail?: string, combatResult = false) {
   if (page !== "Review sale" && !(page === "Bulk sell" && screen === "Review sale")) selectedSales.clear();
+  const drawerWasOpen = drawer;
   screen = page;
   drawer = false;
   if (page === "Adventure") {
@@ -671,6 +728,9 @@ function show(page: string, detail?: string, combatResult = false) {
     render();
     return;
   }
+  // Redraw so the sidebar and breadcrumb mark this page and a phone drawer closes behind it.
+  // Results skip this so the landed wheel stays visible behind them.
+  if (drawerWasOpen || navLabels.includes(page)) render();
   let body = "";
 
   if (page === "Bulk sell" || page === "Review sale") {
@@ -695,14 +755,14 @@ function show(page: string, detail?: string, combatResult = false) {
       btn("Cancel", pendingConfirm.back ? "open:" + pendingConfirm.back : "close", "primary") +
       btn(esc(pendingConfirm.label), "confirm-yes", "quiet danger");
   } else if (page === "Your hero") {
+    heroNext = false;
     const r = record(s.rolls);
     body =
       '<div class="reveal"><div class="eyebrow">' + esc(r.Race || s.traits[0]) + " · " + esc(r.Fate || "") + "</div><h2>" +
-      esc(s.name) + "</h2><p>Final roll: " + esc((s.lastStage ? s.lastStage + " · " : "") + s.last) +
-      ". Your wayfarer is ready for the March.</p></div>" +
+      esc(s.name) + "</h2><p>Your wayfarer is ready for the March.</p></div>" +
       row("Health", String(s.maxHp)) +
       row("Powers", esc(powers(s.rolls).map((p) => p.name).join(", ") || "None")) +
-      row("Weapon", esc(r["Weapon type"] || "Unarmed · fist mastery")) +
+      weaponRow() +
       row("Weakness", esc(r.Weakness || "None")) +
       btn("Begin the March", "close", "primary") +
       btn("Add to ranking ladder", "open:Ranking ladder");
@@ -712,7 +772,7 @@ function show(page: string, detail?: string, combatResult = false) {
       esc(affinityText(s.foe) || detail || s.log[0]) + "</p></div>" +
       btn("Face " + (isBoss(s.foe) ? "the guardian" : "the foe"), "close", "primary");
   } else if (detail && page !== "Wheel result") {
-    body = (combatResult ? exchangePanel(false) : "") + '<p class="entry">' + esc(detail) + "</p>" + btn("Continue","close","primary");
+    body = (combatResult ? exchangePanel(false) : "") + '<p class="entry">' + prose(detail) + "</p>" + btn("Continue","close","primary");
   } else if (page === "Changelog") {
     const releases = changelog.split(/^## /m).filter(section => section.startsWith("Version ")).reverse();
     body = releases.map((section, index) => {
@@ -736,31 +796,41 @@ function show(page: string, detail?: string, combatResult = false) {
     body =
       '<div class="identity"><div class="portrait"></div><h2>' +
       esc(s.name) +
-      "</h2></div>" +
+      "</h2></div><h3>Identity</h3>" +
       row("Title", esc(s.title)) +
+      (s.prestige ? row("Prestige", "★ " + s.prestige + "<small>+" + s.prestige + " to Strength, Intelligence, Speed, Durability and Combat mastery (up to rank 15)</small>") : "") +
       (s.campaignWon && s.phase === "road" ? btn("Begin a prestige journey","prestige") : "") +
       (s.title === "Wayfarer" ? "" : row("Evolution", esc(s.title) + "<small>" +
         esc((Object.hasOwn(lineages,evolutionRace(s)) && evolutionWheel(evolutionRace(s)).find(f => f.name === s.title)?.detail) ||
         "This character has completed its evolution.") + "</small>")) +
-      row("Level", String(s.level)) + combatSummary() + guide() +
+      row("Level", String(s.level)) +
+      "<h3>Combat</h3>" + weaponRow() + combatSummary() +
       Object.entries(attributes(s))
-        .map(([k, v]) =>
-          row(
-            k.charAt(0).toUpperCase() + k.slice(1).replace(/([A-Z])/g, " $1"),
-            String(v),
-          ),
-        )
+        // Created heroes show their core attributes as ranks under Origin; Attack is in the summary.
+        .filter(([k]) => k !== "attack" && !(s.origin && originStats.includes(k)))
+        .sort(([a], [b]) => statOrder(a) - statOrder(b))
+        .map(([k, v]) => row(k.charAt(0).toUpperCase() + k.slice(1).replace(/([A-Z])/g, " $1"), String(v)))
         .join("") +
-      row("Equipped weapon",esc(s.traits[7] || "Unbound")) +
-      row("Weapon mastery", s.weaponMastery ? esc(rankNames("Weapon mastery")[s.weaponMastery-1]) + rankMeter(s.weaponMastery) : "Untrained") +
       row("Stamina", s.stamina + " / 10") +
+      "<h3>Origin</h3>" +
       (s.origin
         ? characterRolls(s.rolls)
+            .filter(([k]) => !weaponStages.includes(k))
             .map(([k, v]) => characterRollRow(k, v, s))
             .join("") +
           (s.rolls[0] ? row("Racial advantages", racialBonus(s.rolls[0])) : "")
         : s.traits.map((t, i) => row(stages[i][0], esc(t))).join("")) +
+      guide() +
       btn("Ranking ladder", "open:Ranking ladder");
+  } else if (page === "Publish to the leaderboard?") {
+    const entry = detail ? rankings().find((e) => e.characterId === detail) : s;
+    body = entry
+      ? "<p>Everyone who plays can see this entry. Publishing again updates it.</p>" +
+        row("Name", esc(entry.name)) + row("Race", esc(entry.rolls[0] || entry.traits[0])) +
+        row("Level", String(entry.level)) + row("Victories", String(entry.wins)) + row("Score", score(entry) + " pts") +
+        (entry.campaignWon ? "<p>A champion portrait showing this hero's race, powers and weapon is published too.</p>" : "") +
+        btn("Publish", "publish" + (detail ? ":" + detail : ""), "primary") + btn("Cancel", "open:Ranking ladder")
+      : "<p>This snapshot is no longer on this device.</p>" + btn("Back", "open:Ranking ladder");
   } else if (page === "Ranking ladder") {
     const list = rankings();
     body =
@@ -859,27 +929,21 @@ function show(page: string, detail?: string, combatResult = false) {
         )
         .join("") +
       btn(
-        "Temper weapon · +1 damage · 15 gold",
+        "Temper weapon · +1 damage · " + temperCost(s) + " gold",
         "upgrade",
         "quiet",
-        s.gold < 15 ? "disabled" : "",
+        s.gold < temperCost(s) ? "disabled" : "",
       ) +
-      "<p>Tempering adds 1 damage each time. Enchanting adds 3 damage once. Both apply to strikes and basic casts and carry over when you switch weapons. Current temper bonus +" +
+      "<p>Tempering adds 1 damage each time and costs 5 gold more than the last. Enchanting adds 3 damage once. Both apply to strikes and basic casts and carry over when you switch weapons. Current temper bonus +" +
       s.upgrades +
-      ".</p><p>Keen adds 2 damage. Warded adds 2 armor. Fortunate adds 2 luck. Bloodbound adds 4 damage but drains 2 health on attacks.</p>";
+      ".</p>";
   } else if (page === "Travel stance") {
     body =
-      "<p>Your approach changes battle odds and vault checks.</p>" +
+      "<p>Your stance changes battle odds and vault checks.</p>" +
       routeNames
-        .map((r, i) =>
+        .map((r) =>
           btn(
-            r +
-              " · " +
-              [
-                "Standard odds",
-                "Fewer battles, advantage in vaults",
-                "More battles, +4 victory gold, disadvantage in vaults",
-              ][i],
+            r + " · " + stanceEffects[r],
             "route:" + r,
             s.route === r ? "primary" : "quiet",
           ),
@@ -943,17 +1007,17 @@ function show(page: string, detail?: string, combatResult = false) {
   } else if (page === "Skill tree") {
     body =
       "<p>" +
-      s.skill +
-      " skill points available. Gain one point each level.</p>" +
-      [
-        ["power", "Blademastery", "Attack and hit rolls"],
-        ["luck", "Star reading", "Treasure and discovery odds"],
-        ["wards", "Iron ward", "Incoming damage reduction"],
-      ]
+      (s.skill === 1 ? "1 skill point" : s.skill + " skill points") +
+      " available. You gain one point each level.</p>" +
+      ([
+        ["power", "Blademastery", "+1 Attack and Magic per level"],
+        ["luck", "Star reading", "+1 luck per level for vaults and rarer relics"],
+        ["wards", "Iron ward", "+1 armor per level against every blow"],
+      ] as const)
         .map(
           ([k, n, desc]) =>
             '<div class="row"><span>' +
-            n +
+            n + " · level " + s[k] +
             "<small>" +
             desc +
             "</small></span>" +
@@ -963,7 +1027,6 @@ function show(page: string, detail?: string, combatResult = false) {
         .join("");
   } else if (page === "World map") {
     body =
-      '<div class="menuland"></div>' +
       regions
         .map((r, i) =>
           row(
@@ -974,7 +1037,7 @@ function show(page: string, detail?: string, combatResult = false) {
               "<small>" +
               r.landmark +
               "</small>",
-            i < s.region ? "Sealed" : i === s.region ? "Here" : "Unexplored",
+            i < s.region ? "Cleared" : i === s.region ? "Here" : "Unexplored",
           ),
         )
         .join("");
@@ -982,14 +1045,14 @@ function show(page: string, detail?: string, combatResult = false) {
     body =
       "<h3>The Ember Seals</h3><p>" +
       region(s).clue +
-      (s.campaignWon ? " " + rematchProgress() + "</p>" : s.bossesDefeated>=5?" The Sovereign of Ash awaits on the adventure wheel.</p>":" Explore four paths to reach its guardian.</p>") +
-      row("Bosses defeated", String(s.bossesDefeated) + " / 5") +
+      (s.campaignWon ? " " + rematchProgress() + "</p>" : s.bossesDefeated>=5?" The Sovereign of Ash awaits on the road wheel.</p>":" Explore four paths to reach its guardian.</p>") +
+      row("Bosses defeated", String(Math.min(5, s.bossesDefeated)) + " / 5") +
       row(
         "Final Boss",
         s.campaignWon
           ? rematchProgress()
           : s.bossesDefeated >= 5
-            ? "On the adventure wheel"
+            ? "On the road wheel"
             : "Locked",
       ) +
       row("World event", esc(s.weather || "Quiet skies")) +
@@ -997,22 +1060,19 @@ function show(page: string, detail?: string, combatResult = false) {
       row("Contracts fulfilled", String(s.questsDone)) +
       row("Pilgrims aided", String(s.rep)) +
       "<h3>Chronicle</h3>" +
-      s.log.map((l) => '<p class="entry">' + esc(l) + "</p>").join("");
+      s.log.map((l) => '<p class="entry">' + prose(l) + "</p>").join("");
   } else if (page === "Achievements") {
-    body = [
-      ["First turning", s.spins >= 1],
-      ["Blooded blade", s.wins >= 1],
-      ["Friend of pilgrims", s.rep >= 3],
-      ["Beacon bearer", s.campaignWon || s.prestige > 0],
-    ]
-      .map(([n, v]) => row(String(n), v ? "Earned" : "Locked"))
+    body = achievements(s)
+      .map((a) => row(a.name + "<small>" + esc(a.how) + "</small>", a.earned ? "Earned" : "Locked"))
       .join("");
   } else if (page === "Bestiary") {
-    body = s.visited.length
+    const known = new Set([...regions.flatMap((r) => [...roadEnemies(r.enemy), r.boss]), "Keeper of Teeth", finalBoss]);
+    body = "<p>" + s.visited.length + " of " + known.size + " creatures recorded.</p>" + (s.visited.length
       ? s.visited
-          .map((n) => row(esc(n), isBoss(n) ? "Guardian" : affinityText(n) || "Road foe"))
+          .map((n) => '<div class="row beast"><span>' + icon(isBoss(n) ? "shield" : "swords", 18) + esc(n) + "<small>" +
+            esc(n === finalBoss ? "Final boss" : isBoss(n) ? "Guardian" : affinityText(n) || "Road foe") + "</small></span></div>")
           .join("")
-      : "<p>Face a creature in combat to record it here.</p>";
+      : "<p>Face a creature in combat to record it here.</p>");
   } else if (page === "Settings") {
     body =
       "<h3>Combat difficulty</h3>" + row("Current mode",s.difficulty) +
@@ -1044,7 +1104,10 @@ function show(page: string, detail?: string, combatResult = false) {
         .join("") +
       '<label><input type="checkbox" data-pref="reduced" ' +
       (prefs.reduced ? "checked" : "") +
-      "> Reduce motion</label>";
+      "> Reduce motion</label>" +
+      '<label class="check"><input type="checkbox" data-pref="quick" ' +
+      (prefs.quick ? "checked" : "") +
+      "> Quick results<small>Ordinary results appear as a short message instead of a window. Rare finds, ranks and fights still open one.</small></label>";
   } else if (page === "Save slots") {
     body =
       "<p>Progress saves after every action. Each slot holds one chronicle.</p>" +
@@ -1091,7 +1154,7 @@ function show(page: string, detail?: string, combatResult = false) {
       "</section>";
   } else if (page === "New character") {
     body =
-      '<label>Character name<input id="name" maxlength="28" value="Rowan"></label><label><input id="hard" type="checkbox"> Permadeath</label>' +
+      '<label>Character name<input id="name" maxlength="28" value="Rowan"></label><label class="check"><input id="hard" type="checkbox"> Permadeath<small>Defeat ends this chronicle for good. Without it, the lantern keeper revives you for half your gold.</small></label>' +
       btn("Begin the creation wheels", "create", "primary");
   } else if (page === "Wheel result") {
     const adjustment = lastAdjustment();
@@ -1107,7 +1170,7 @@ function show(page: string, detail?: string, combatResult = false) {
       accent.toLowerCase() +
       '">' +
       (tier
-        ? '<div class="lootart"></div><div class="eyebrow">' +
+        ? '<div class="eyebrow">' +
           tier.toUpperCase() +
           " RELIC</div>"
         : "") +
@@ -1116,9 +1179,9 @@ function show(page: string, detail?: string, combatResult = false) {
       (rarity ? '<h2 class="rank-' + rarity + '">' : '<h2>') +
       esc(adjusted ? rankTitle(s.lastStage, adjustment.value) : s.last) +
       "</h2>" + (adjusted ? rankMeter(adjustment.value,true) + rankBreakdown(adjustment) : rankMeter(s.lastRank)) + "<p>" +
-      esc(s.lastStage === "Weakness" ? weaknessDescription(record(s.rolls).Weakness) : adjusted ? "Original roll · " + s.last + (detail ? ". " + detail : "") : detail ?? s.log[0]) +
+      (s.lastStage === "Weakness" ? esc(weaknessDescription(record(s.rolls).Weakness)) : prose(adjusted ? detail ?? "" : detail ?? s.log[0])) +
       "</p>" + (help ? "<p>" + esc(help) + "</p>" : "") + "</div>" +
-      btn("Continue", "close", "primary");
+      (heroNext ? btn("Meet your hero", "open:Your hero", "primary") : btn("Continue", "close", "primary"));
   }
   panel.innerHTML =
     '<div class="modalhead"><span class="eyebrow">THE ASHEN CHRONICLE</span>' +
@@ -1205,7 +1268,7 @@ async function spin() {
   busy = true;
   const items = wheel(s),
     chosen = select(items),
-    target = landing(chosen.start, chosen.end),
+    target = landing(chosen.start, chosen.end, Math.random),
     prev = s.angle;
   const rotation = prev + 1080 + ((target - (prev % 360) + 360) % 360);
   const duration = prefs.reduced ? 0 : prefs.duration;
@@ -1243,18 +1306,34 @@ async function spin() {
     won?.classList.remove("won");
     rotor.classList.remove("landed");
     await revealModifiers(items, rotor, rotation);
-    show(
-      wasCreating && s.phase !== "creation"
-        ? "Your hero"
-        : phaseBefore !== "fight" && s.phase === "fight"
-          ? isBoss(s.foe) ? "A guardian blocks the road" : "A foe appears"
-          : "Wheel result",
-      description,
-    );
+    // The last creation roll gets its own result first; its button then opens the hero summary.
+    heroNext = wasCreating && s.phase !== "creation";
+    const page = phaseBefore !== "fight" && s.phase === "fight"
+        ? isBoss(s.foe) ? "A guardian blocks the road" : "A foe appears"
+        : "Wheel result";
+    // Battle only leads to the enemy wheel, so turn that wheel straight away.
+    if (phaseBefore === "road" && s.phase === "enemy") battleChain = true;
+    else if (page === "Wheel result" && prefs.quick && plainResult() && !heroNext) {
+      render();
+      flash(s.last + (description ? " · " + description : ""));
+    } else show(page, description);
   } finally {
     busy = false;
     document.body.classList.remove("spinning");
   }
+  if (battleChain) {
+    battleChain = false;
+    render();
+    flash("Battle! The enemy wheel turns.");
+    if (!prefs.reduced) await new Promise((r) => setTimeout(r, 500));
+    await spin();
+  }
+}
+let battleChain = false,
+  heroNext = false;
+// A result with no rarity, relic or rank to celebrate; the quick setting shows it as a toast.
+function plainResult() {
+  return !s.lastRank && !relics.includes(s.last) && (!lastRarity || lastRarity === "Common");
 }
 let targetSlot = 1,
   replacing = false;
@@ -1285,12 +1364,17 @@ async function act(a: string) {
     show("Ranking ladder");
     return;
   }
+  // Publishing is public, so the player sees the exact entry first.
   if (cmd === "rank" || cmd === "publish-snapshot") {
-    const entry=cmd==="rank" ? s : rankings().find(e=>e.characterId===arg);
+    show("Publish to the leaderboard?", cmd === "rank" ? "" : arg);
+    return;
+  }
+  if (cmd === "publish") {
+    const entry=!arg ? s : rankings().find(e=>e.characterId===arg);
     if (!entry) throw Error("Snapshot unavailable.");
-    if (cmd==="rank") await lock("ladder", () => register(entry));
+    if (!arg) await lock("ladder", () => register(entry));
     try { await publishCharacter(entry); }
-    catch { show("Ranking ladder"); flash("Saved on this device. Reconnect and publish the snapshot to enter the global standings."); return; }
+    catch { show("Ranking ladder"); flash("Couldn't reach the leaderboard. The character is saved on this device; publish its snapshot later."); return; }
     ladderPage=0;
     show("Ranking ladder");
     flash("Character inducted into the global leaderboard.");
@@ -1454,8 +1538,20 @@ async function act(a: string) {
     continueJourney(s);
   } else if (cmd === "prestige") {
     if (s.phase !== "ending" && !(s.campaignWon && s.phase === "road")) return;
-    if (screen) close();
-    s = fresh(s.name, true, s.prestige + 1,s.difficulty);
+    askFirst(
+      "A prestige journey starts " + s.name + " again at level 1 with a new character roll. Level, gold, items, relics and ranks reset. " +
+        "Your name, difficulty, Permadeath choice, achievements and bestiary carry over. Prestige " + (s.prestige + 1) + " adds +" + (s.prestige + 1) +
+          " to your five starting attributes (up to rank 15) and unlocks the Celestial race.",
+      "Begin prestige journey " + (s.prestige + 1),
+      () => {
+        s = prestigeHero(s);
+        screen = "";
+        close();
+        persist();
+        render();
+      },
+    );
+    return;
   } else if (cmd === "manual") flash("Adventure saved in slot " + slot + ".");
   else return;
   persist();
@@ -1609,7 +1705,8 @@ async function start() {
   void refreshCloud();
   window.addEventListener("online", refreshCloud);
   if ("serviceWorker" in navigator && import.meta.env.PROD)
-    void watchUpdates().catch((e) => flash("Offline cache unavailable: " + e.message));
+    // Some hosts (such as embedded previews) refuse service workers; play still works, so say so plainly.
+    void watchUpdates().catch(() => flash("Offline play isn't available here. Your progress still saves on this device."));
 }
 void start().catch((error) => {
   app.textContent = window.isSecureContext ? String(error) : "Open the HTTPS game link to play and save securely.";

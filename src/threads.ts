@@ -18,7 +18,7 @@ const introductions: Record<Thread,string> = {
   Curse: "Trade mana, gold or health for moon shards. The curse also makes battles more likely.",
   Magic: "Learn a combat skill from the altar. It becomes your active learned skill.",
   "World Event": "Spin to set the current world condition, then continue your adventure.",
-  Evolution: "Discover your race’s final form. Rarer forms grant larger permanent bonuses. Each character evolves once.",
+  Evolution: "Discover your race’s final form. Each form grants a permanent bonus to Power, wards, Luck or health, and rarer forms grant more. Each character evolves once, and the form becomes your title.",
 };
 export function threadIntro(name: string) { return introductions[name as Thread]; }
 const threads: Record<Exclude<Thread,"Evolution">, [string, string, string][]> = {
@@ -48,8 +48,8 @@ const threads: Record<Exclude<Thread,"Evolution">, [string, string, string][]> =
     ["Frost bind", "drop", "Shield yourself while striking."],
   ],
   "World Event": [
-    ["Falling stars", "star", "Omens become more likely on the adventure wheel while Falling stars is active."],
-    ["Long winter", "drop", "Sanctuaries become less likely on the adventure wheel while Long winter is active."],
+    ["Falling stars", "star", "Omens become more likely on the road wheel while Falling stars is active."],
+    ["Long winter", "drop", "Sanctuaries become less likely on the road wheel while Long winter is active."],
     ["Golden caravan", "coin", "Encounter potions cost 3 gold instead of 6 while Golden caravan is active."],
   ],
 };
@@ -87,7 +87,7 @@ export function finishThread(
       if (index === 0) {
         const check = die(20, s.wards + s.level, 0, random);
         const damage = check.total < 10 ? Math.min(4,s.hp - 1) : 0;
-        s.log.unshift((check.total < 10 ? "Flood save failed" : "Flood save succeeded") + ". " + check.text + " against 10. You reach the cache and lose " + damage + " health.");
+        s.log.unshift((damage ? "The flood costs you " + damage + " health on the way to the cache" : "You wade through the flood to the cache unharmed") + " (roll: " + check.text + ", needed 10).");
         if (check.total < 10) s.hp = Math.max(1, s.hp - 4);
         s.phase = "loot";
       } else if (index === 1) {

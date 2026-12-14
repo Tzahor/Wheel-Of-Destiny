@@ -29,8 +29,10 @@ export function select(items: Outcome[], random = Math.random) {
   const wedges = spans(items);
   return wedges.find((s) => angle < s.end) ?? wedges.at(-1)!;
 }
-export function landing(start: number, end: number) {
-  return (360 - (start + end) / 2) % 360;
+// Without random the pointer lands mid-wedge; with it, anywhere but the outer 8%, so some spins nearly tip over.
+export function landing(start: number, end: number, random?: () => number) {
+  const at = random ? 0.08 + 0.84 * random() : 0.5;
+  return (360 - (start + (end - start) * at)) % 360;
 }
 export function die(
   sides: number,

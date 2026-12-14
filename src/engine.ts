@@ -1,5 +1,5 @@
 import { affinityText, enemyDamage, roadEnemies } from "./enemies.ts";
-import { enemyAttackBonus, scaledEnemyHealth, type Difficulty } from "./difficulty.ts";
+import { enemyAttackBonus, enemyDefense, scaledEnemyHealth, type Difficulty } from "./difficulty.ts";
 import { canEvolve, characterEvolutionWheel } from "./evolution.ts";
 import { activities, rankOf, activityWheel, beginPrizes, companionApplies, resolveActivity, type Prize } from "./adventure.ts";
 import { weaknessEffect } from "./weakness.ts";
@@ -14,7 +14,9 @@ import {
   favor,
   powers,
   racialBonus,
+  rankAdjustment,
   stageTitle,
+  underdog,
 } from "./origin.ts";
 import { receive, affix, relicDescription } from "./inventory.ts";
 import {
@@ -121,6 +123,10 @@ export interface State {
   curse: number;
   enchanted: boolean;
   visited: string[];
+  // Achievements kept from earlier prestige journeys.
+  earned: string[];
+  // Road Wheel spins left before a lost Sovereign rematch can be tried again.
+  rematchWait: number;
 }
 export function fresh(name = "Alden", creation = true, prestige = 0, difficulty: Difficulty = "Hard"): State {
   return {
@@ -196,7 +202,7 @@ export function fresh(name = "Alden", creation = true, prestige = 0, difficulty:
     shards: 0,
     curse: 0,
     enchanted: false,
-    visited: [],
+    visited: [], earned: [], rematchWait: 0,
   };
 }
 export const finalBoss = "Sovereign of Ash";
@@ -209,6 +215,7 @@ export function isBoss(name: string) {
 }
 export const region = (s: State) => regions[s.region];
 export function log(s: State, message: string) {
+  if (s.log[0] === message) return;
   s.log = [message, ...s.log].slice(0, 60);
 }
 export function xp(s: State, amount: number) {
@@ -239,7 +246,7 @@ export function wheel(s: State): Outcome[] {
   }
   if (s.phase === "thread") return s.event === "Evolution" ? characterEvolutionWheel(s) : threadWheel(s.event);
   if (s.phase === "creation") {
-    if (s.origin) return originWheel(s.rolls);
+    if (s.origin) return originWheel(s.rolls, s.prestige);
     const [label, ...base] = stages[s.stage];
     const names = [...base];
     if (s.prestige && label === "Race") names.push("Celestial");
@@ -267,13 +274,14 @@ export function wheel(s: State): Outcome[] {
       detail:"The Sovereign of Ash has returned. Spin to begin the rematch."}];
   if (s.phase === "enemy")
     return options(
-      s.steps >= 4
-        ? [region(s).boss]
+      s.steps >= 4 && (s.bossesDefeated < 5 || s.campaignWon)
+        ? [s.campaignWon ? regions[s.bossesDefeated % regions.length].boss : region(s).boss]
         : roadEnemies(region(s).enemy),
       "swords",
     ).map(o => ({...o,detail: isBoss(o.name) ? "Face a guardian in combat. Victory earns a guardian prize roll." : affinityText(o.name) + " Victory earns a battle prize roll."}));
   const fate = destiny(s.rolls);
-  const fortune = attributes(s).luck + gear(s);
+  // Only luck shifts road and relic odds; relic damage stays a combat bonus.
+  const fortune = attributes(s).luck;
   if (s.phase === "loot") {
     const weights = [50, 25, 15, 7, 2.5, 0.45, 0.05];
     const list = relics
@@ -288,7 +296,8 @@ export function wheel(s: State): Outcome[] {
           (1 + (i * (fortune + s.level)) / 25),
       }))
       .filter((x) => !s.bag.includes(x.name));
-    return list.length ? withMinimumOdds(list) : [{...options(["Royal purse"], "chest")[0], detail:"Collect 30 gold. You already own every relic."}];
+    return list.length ? withMinimumOdds(list) : options(["Royal purse", "Moon shard cache", "Master smith"], "chest").map((o, i) => ({...o,
+      detail:["Collect 30 gold.", "Collect 3 moon shards for potions and enchanting.", "Temper your weapon for free (+1 damage)."][i] + " You already own every relic."}));
   }
   const finalAvailable = s.bossesDefeated >= 5 && !s.campaignWon;
   const road = withMinimumOdds(paths.map((p, i) => ({
@@ -296,7 +305,8 @@ export function wheel(s: State): Outcome[] {
     weight:
       (p.name === s.lastAdventure ? 0.5 : 1) *
       (assisted && ["Treasure","Train","Sanctuary"].includes(p.name) ? 1.18 : 1) *
-      favor(fate, i === 3 ? -1 : [1, 2, 4].includes(i) ? 1 : 0) *
+      // Good fate tilts the road toward Treasure, Sanctuary and Train and away from Battle, at half strength.
+      favor(fate / 2, i === 3 ? -1 : [2, 4, 7].includes(i) ? 1 : 0) *
       (p.weight +
         ([1, 2, 5].includes(i)
           ? s.spins
@@ -327,11 +337,29 @@ export function wheel(s: State): Outcome[] {
     });
   return road;
 }
+export const potionHeal = (s: State) => Math.ceil(s.maxHp * 0.3);
 export function rematchReady(s: State) {
-  return s.campaignWon && s.rematchGoal > 0 && s.rematchFights >= s.rematchGoal;
+  return s.campaignWon && s.rematchGoal > 0 && s.rematchFights >= s.rematchGoal && !s.rematchWait;
 }
 function countRematchFight(s: State) {
   if (s.rematchGoal && s.foe !== finalBoss) s.rematchFights = Math.min(s.rematchGoal,s.rematchFights + 1);
+}
+export function achievements(s: State) {
+  return ([
+    ["First turning", s.spins >= 1, "Spin any wheel."],
+    ["Blooded blade", s.wins >= 1, "Win a fight."],
+    ["Friend of pilgrims", s.rep >= 3, "Aid lantern pilgrims three times (" + Math.min(3, s.rep) + " / 3)."],
+    ["Beacon bearer", s.campaignWon || s.prestige > 0, "Defeat the Sovereign of Ash."],
+  ] as const).map(([name, now, how]) => ({ name, how, earned: now || s.earned.includes(name) }));
+}
+// A prestige journey restarts the hero but keeps its name, difficulty, permadeath choice, achievements and bestiary.
+export function prestigeHero(s: State): State {
+  if (s.phase !== "ending" && !(s.campaignWon && s.phase === "road")) throw Error("Win the campaign first.");
+  const next = fresh(s.name, true, s.prestige + 1, s.difficulty);
+  next.permadeath = s.permadeath;
+  next.earned = achievements(s).filter((a) => a.earned).map((a) => a.name);
+  next.visited = [...s.visited];
+  return next;
 }
 export function continueJourney(s: State) {
   if (s.phase !== "ending") throw Error("Finish the campaign first.");
@@ -340,15 +368,17 @@ export function continueJourney(s: State) {
   s.rematchFights = 0;
   s.phase = "road";
   s.steps = 0;
+  s.hp = s.maxHp;
+  s.mana = 12;
   log(s,"The beacon burns. Your journey continues.");
 }
-function advance(s: State) {
+// Each road step grants 5 travel XP; messages that name an XP amount include it.
+function advance(s: State, travelXp = true) {
   s.steps++;
-  s.curse = Math.max(0, s.curse - 1);
   s.stamina = Math.min(10, s.stamina + 4);
   s.event = "";
   s.mana = Math.min(12, s.mana + 2);
-  xp(s, 5);
+  if (travelXp) xp(s, 5);
   s.phase = s.steps >= 4 && (s.bossesDefeated < 5 || s.campaignWon) ? "enemy" : "road";
 }
 export function resolve(s: State, name: string, random = Math.random) {
@@ -363,7 +393,8 @@ export function resolve(s: State, name: string, random = Math.random) {
   if (phase === "creation") return powerByName.has(name) && /^Power \d+$/.test(steps(s.rolls)[s.rolls.length-1]) ? outcome.detail : undefined;
   let detail = outcome.detail;
   if (phase === "loot") {
-    detail = name === "Royal purse" ? "You collected 30 gold." : relicDescription(name,s) + " You also earned 1 moon shard.";
+    detail = name === "Royal purse" ? "You collected 30 gold." : name === "Moon shard cache" ? "You collected 3 moon shards." :
+      name === "Master smith" ? "The smith tempers your weapon for free. Temper bonus +" + s.upgrades + "." : relicDescription(name,s) + " You also earned 1 moon shard.";
     if (quest && !s.quest) detail += " Relic survey completed. You earned 16 gold, 2 additional shards and a survey prize roll.";
   } else if (phase === "thread" && event === "Dungeon" && name === "Flooded gallery") {
     detail = s.log[0];
@@ -376,7 +407,9 @@ export function resolve(s: State, name: string, random = Math.random) {
   } else if (activity === "Training") {
     detail += ". Spin again to train this attribute. Lower ranks are locked.";
   } else if (activity === "Practice") {
-    detail = stageTitle(training,s.rolls) + (Number(name) === oldRank ? " held at rank " + name : " improved from rank " + oldRank + " to " + name) + " / 15. Return to the adventure wheel.";
+    // Speak in effective ranks, the same number the result headline and Character sheet show.
+    const effective = (rank: number) => s.origin ? rankAdjustment(record(s.rolls), training, rank, s.weaknessCleared, s.prestige).value : rank;
+    detail = stageTitle(training,s.rolls) + (Number(name) === oldRank ? " held at rank " + effective(oldRank) : " improved from rank " + effective(oldRank) + " to " + effective(Number(name))) + " / 15. Return to the road wheel.";
   } else if (activity === "Armory") {
     detail = "Found " + name + " (" + detail + "). Roll its mastery to compare Attack.";
   } else if (activity === "Weapon mastery") {
@@ -391,6 +424,9 @@ function applySpin(s: State, outcome: Outcome, random: () => number) {
   if (s.phase === "road") {
     s.adventureSpins++;
     s.lastAdventure = name;
+    // The curse lasts a number of Road Wheel spins, including rematch spins.
+    s.curse = Math.max(0, s.curse - 1);
+    s.rematchWait = Math.max(0, s.rematchWait - 1);
   }
   const rating = s.phase === "creation" && s.origin ? steps(s.rolls)[s.rolls.length] :
     s.activity === "Practice" ? s.training : s.activity === "Weapon mastery" ? "Weapon mastery" : "";
@@ -430,8 +466,13 @@ function applySpin(s: State, outcome: Outcome, random: () => number) {
         ];
         s.stage = 13;
         s.phase = "road";
-        s.maxHp += 2 * rolledStats(s.rolls).durability;
+        s.maxHp += 2 * rolledStats(s.rolls, false, s.prestige).durability;
         s.hp = s.maxHp;
+        if (underdog(s.rolls)) {
+          s.skill += 2;
+          s.potions++;
+          log(s, "The wheel was unkind, so the lantern keeper sends you off with 2 skill points and an extra potion.");
+        }
         log(
           s,
           "Your character is ready. Save a snapshot in the ranking ladder.",
@@ -460,6 +501,8 @@ function applySpin(s: State, outcome: Outcome, random: () => number) {
   if (s.phase === "loot") {
     questCheck(s, "Relic survey");
     if (name === "Royal purse") s.gold += 30;
+    else if (name === "Moon shard cache") s.shards += 3;
+    else if (name === "Master smith") s.upgrades++;
     else {
       receive(s, name, random);
       s.shards++;
@@ -473,7 +516,7 @@ function applySpin(s: State, outcome: Outcome, random: () => number) {
     s.phase = "fight";
     s.foe = name === "Final Boss" ? finalBoss : name;
     s.enemyMax = s.enemyHp = scaledEnemyHealth(s,
-      (s.foe === finalBoss ? 65 : isBoss(s.foe) ? 20 : 10) +
+      (s.foe === finalBoss ? 65 : isBoss(s.foe) ? 30 : 24) +
       s.region * 5 +
       s.prestige * 3);
     s.turn = s.cooldown = s.burn = s.summon = 0;
@@ -505,19 +548,19 @@ export function choices(s: State): [string, string][] {
     case "Discovery":
       return [
         ["search", "Search the vault · D20 check"],
-        ["map", "Chart the ruins · 8 XP"],
+        ["map", "Chart the ruins · 13 XP"],
         ["dungeon", "Descend · Dungeon Wheel"],
       ];
     case "Sanctuary":
       return [
-        ["rest", "Rest · recover 12 health"],
+        ...(s.hp < s.maxHp || s.mana < 12 ? [["rest", "Rest · recover 12 health"] as [string, string]] : []),
         ["brew", "Gather herbs · +1 potion"],
         ["prayer", "Pray · Blessing Wheel"],
       ];
     default:
       return [
-        ["bless", "Follow the star · +1 luck"],
-        ["risk", "Challenge fate · D100 check"],
+        ["bless", "Follow the star · +1 luck for good"],
+        ["risk", "Challenge fate · win 18 gold or lose 4 health"],
         ["curse", "Harvest moon shards · Curse Wheel"],
       ];
   }
@@ -551,11 +594,11 @@ export function choose(s: State, id: string, random = Math.random) {
         throw Error("You need " + price + " gold.");
       s.gold -= price;
       s.potions++;
-      result = {title:"Potion purchased", detail:"Spent " + price + " gold. You now carry " + s.potions + " healing potions.", brief:true};
+      result = {title:"Potion purchased", detail:"Spent " + price + " gold. You now carry " + s.potions + (s.potions === 1 ? " healing potion." : " healing potions."), brief:true};
       break;
     }
     case "aid":
-      result = {title:"Pilgrim guided",detail:"Gained 1 reputation and " + (6 + Math.floor((attributes(s).charisma - 10) / 2)) + " XP for guiding the pilgrim.",brief:true};
+      result = {title:"Pilgrim guided",detail:"Gained 1 reputation and " + (11 + Math.floor((attributes(s).charisma - 10) / 2)) + " XP for guiding the pilgrim.",brief:true};
       s.rep++;
       questCheck(s, "Pilgrim escort");
       xp(s, 6 + Math.floor((attributes(s).charisma - 10) / 2));
@@ -567,17 +610,17 @@ export function choose(s: State, id: string, random = Math.random) {
         s.route === "Bold" ? -1 : s.route === "Cautious" ? 1 : 0,
         random,
       );
-      const check = r.text + " against 10. ";
+      const check = " (roll: " + r.text + ", needed 10)";
       if (r.total >= 10) {
         s.phase = "loot";
-        return notice(s,"Vault opened",check + "Spin the Treasure Wheel to claim what is inside.");
+        return notice(s,"Vault opened","Spin the Treasure Wheel to claim what is inside." + check);
       }
-      result = {title:"Failed to open vault",detail:check + "The trap costs you " + Math.min(3,s.hp-1) + " health."};
+      result = {title:"Failed to open vault",detail:"The trap costs you " + Math.min(3,s.hp-1) + " health." + check};
       s.hp = Math.max(1, s.hp - 3);
       break;
     }
     case "map":
-      result = {title:"Ruins mapped",detail:"Charting the ruins earned you 8 XP.",brief:true};
+      result = {title:"Ruins mapped",detail:"Charting the ruins earned you 13 XP.",brief:true};
       xp(s, 8);
       break;
     case "rest":
@@ -596,7 +639,7 @@ export function choose(s: State, id: string, random = Math.random) {
     case "risk": {
       const r = die(100, s.luck, 0, random);
       const won = r.total >= 45;
-      result = {title:won ? "Fate challenge won" : "Fate challenge lost",detail:r.text + " against 45. " + (won ? "You earned 18 gold." : "You lost " + Math.min(4,s.hp-1) + " health.")};
+      result = {title:won ? "Fate challenge won" : "Fate challenge lost",detail:(won ? "You earned 18 gold." : "You lost " + Math.min(4,s.hp-1) + " health.") + " (roll: " + r.text + ", needed 45)"};
       if (won) s.gold += 18;
       else s.hp = Math.max(1, s.hp - 4);
       break;
@@ -621,15 +664,20 @@ export function fight(s: State, action: string, random = Math.random) {
   let guard = 0;
   let damage = 0;
   let report = "";
+  // Health the hero pays this turn (a Bloodbound strike), shown as damage taken.
+  let selfCost = 0;
   if (action === "strike" || action === "magic") {
     const magic = action === "magic";
     if (magic && s.origin && !s.traits[9]) throw Error("No power learned.");
     if (magic && s.mana < 3) throw Error("You need 3 mana.");
     if (magic) s.mana -= 3;
+    // Strike aims with half of Attack so the D20 still matters; damage keeps all of it.
     const bonus = magic ? stats.magic : stats.attack;
+    const aim = magic ? stats.magic : Math.floor(stats.attack / 2);
+    const defense = enemyDefense(s, isBoss(s.foe) && s.foe !== finalBoss);
     const hit = die(
       20,
-      bonus,
+      aim,
       magic && s.foe.includes("Wraith") ? 1 : 0,
       random,
     );
@@ -639,23 +687,27 @@ export function fight(s: State, action: string, random = Math.random) {
       0,
       random,
     );
+    // A natural 1 to 3 always misses, so even the strongest hero can whiff.
+    const whiff = hit.raw <= 3;
     damage =
-      hit.raw === 1
+      whiff
         ? 0
-        : hit.total >= 8 || hit.raw === 20
+        : hit.total >= defense || hit.raw === 20
           ? dmg.total *
             (hit.raw > 20 - stats.critical ? stats.criticalDamage : 1)
           : 1;
     damage = enemyDamage(s.foe,magic ? "magic" : "physical",damage);
-    report =
-      hit.text +
-      " to hit · " +
-      dmg.text +
-      " damage roll · " +
-      damage +
-      " dealt";
+    // Plain outcome first; the dice stay in brackets for players who want them.
+    const verb = magic ? "Your spell" : "Your strike";
+    const outcome = whiff ? " misses" : hit.total >= defense || hit.raw === 20
+      ? (hit.raw > 20 - stats.critical ? " lands a critical hit for " : " hits for ") + damage
+      : " grazes for " + damage;
+    report = verb + outcome + " (roll: " + hit.text + ", needed " + defense + " · damage " + dmg.text + ")";
     if (magic && damage) s.burn = 2;
-    if (affix(s) === "Bloodbound") s.hp = Math.max(1, s.hp - 2);
+    if (affix(s) === "Bloodbound") {
+      selfCost = s.hp - Math.max(1, s.hp - 2);
+      s.hp -= selfCost;
+    }
   } else if (action === "skill" || action.startsWith("gift-")) {
     const bound = action.startsWith("gift-")
       ? powers(s.rolls)[Number(action.slice(5))]
@@ -715,14 +767,14 @@ export function fight(s: State, action: string, random = Math.random) {
       random,
     );
     damage = enemyDamage(s.foe,"magic",roll.total);
-    report = ability + " · " + roll.text + " damage roll · " + damage + " dealt. Spent " + cost + " mana. " + gift.detail;
+    report = ability + " deals " + damage + " damage for " + cost + " mana. " + gift.detail + " (roll: " + roll.text + ")";
   } else if (action === "dodge") {
     if (s.stamina < 3) throw Error("Dodging needs 3 stamina.");
     s.stamina -= 3;
     const roll = die(20, stats.dodge, stats.speed >= 13 ? 1 : 0, random);
     guard = roll.total >= 12 ? 30 : 2;
     report =
-      "Dodge check " + roll.text + (guard === 30 ? " succeeds" : " falters");
+      (guard === 30 ? "You dodge the next blow" : "Your dodge falters") + " (roll: " + roll.text + ", needed 12)";
   } else if (action === "guard") {
     report = "Guard raised by 8 for this turn. Recovered " + Math.min(4,12-s.mana) + " mana and " + Math.min(3,10-s.stamina) + " stamina";
     guard = 8;
@@ -730,9 +782,9 @@ export function fight(s: State, action: string, random = Math.random) {
     s.mana = Math.min(12, s.mana + 4);
   } else if (action === "potion") {
     if (!s.potions) throw Error("No potions remain.");
-    report = "Healing potion restored " + Math.min(14,s.maxHp-s.hp) + " health";
+    report = "Healing potion restored " + Math.min(potionHeal(s),s.maxHp-s.hp) + " health";
     s.potions--;
-    s.hp = Math.min(s.maxHp, s.hp + 14);
+    s.hp = Math.min(s.maxHp, s.hp + potionHeal(s));
   } else throw Error("Unknown action");
   if (s.burn) {
     const burn = enemyDamage(s.foe,"magic",2);
@@ -748,7 +800,7 @@ export function fight(s: State, action: string, random = Math.random) {
   }
   s.hasExchange = true;
   s.lastDealt = Math.min(s.enemyHp,damage);
-  s.lastTaken = 0;
+  s.lastTaken = selfCost;
   s.enemyHp -= s.lastDealt;
   log(s, report + ".");
   if (!s.enemyHp) {
@@ -759,11 +811,13 @@ export function fight(s: State, action: string, random = Math.random) {
     questCheck(s, "Hound bounty");
     const gold = 8 + s.region * 3 + (s.route === "Bold" ? 4 : 0);
     s.gold += gold;
-    const reward = "Battle rewards: " + gold + " gold, 1 moon shard and 14 XP. " + (s.prizes.includes("Hound bounty") ? "Bounty complete: 16 extra gold, 2 shards and a second prize roll." : "Your prize wheel is ready.");
-    xp(s, 14);
+    const reward = "Battle rewards: " + gold + " gold, 1 moon shard and 19 XP. " + (s.prizes.includes("Hound bounty") ? "Bounty complete: 16 extra gold, 2 shards and a second prize roll." : "Your prize wheel is ready.");
+    xp(s, 19);
     if (s.foe === finalBoss) {
       s.campaignWon = true;
       s.phase = "ending";
+      s.hp = s.maxHp;
+      s.mana = 12;
       log(s, "The Sovereign of Ash falls. The beacon burns again.");
       beginPrizes(s);
       return notice(s,"You defeated " + s.foe,"The campaign is won! " + reward);
@@ -771,26 +825,30 @@ export function fight(s: State, action: string, random = Math.random) {
     if (isBoss(s.foe)) {
       s.bossesDefeated++;
       if (s.bossesDefeated === 5 && !s.campaignWon) {
+        if (s.foe === region(s).boss) {
+          log(s, region(s).boss + " falls. The ember seal is yours.");
+          s.region = Math.min(regions.length - 1, s.region + 1);
+        }
         s.phase = "road";
         s.steps = 0;
         s.hp = s.maxHp;
         s.mana = 12;
         log(
           s,
-          "Five bosses defeated. Final Boss is now on the adventure wheel.",
+          "Five bosses defeated. Final Boss is now on the road wheel.",
         );
         beginPrizes(s);
         return notice(s,"You defeated " + s.foe,"Five guardians have fallen. The Final Boss is unlocked. " + reward);
       }
     }
-    if (s.foe === region(s).boss) {
-      log(s, region(s).boss + " falls. The ember seal is yours.");
+    if (s.foe === region(s).boss || (s.campaignWon && regions.some((r) => r.boss === s.foe))) {
+      log(s, s.campaignWon ? s.foe + " falls again. The road ahead is clear for now." : s.foe + " falls. The ember seal is yours.");
       s.region = Math.min(regions.length - 1, s.region + 1);
       s.steps = 0;
       s.hp = s.maxHp;
       s.mana = 12;
       startThread(s, "World Event");
-    } else advance(s);
+    } else advance(s, false);
     beginPrizes(s);
     return notice(s,"You defeated " + s.foe,reward);
   }
@@ -799,11 +857,12 @@ export function fight(s: State, action: string, random = Math.random) {
     0,
     attack.total - guard - stats.armor - (heavy ? stats.resistance : 0),
   );
-  s.lastTaken = Math.min(s.hp,incoming);
-  s.hp -= s.lastTaken;
+  const taken = Math.min(s.hp,incoming);
+  s.hp -= taken;
+  s.lastTaken = selfCost + taken;
   s.turn++;
   s.cooldown = Math.max(0, s.cooldown - 1);
-  log(s, s.foe + " rolls " + attack.text + " · " + incoming + " damage.");
+  log(s, (incoming ? s.foe + " hits you for " + incoming : s.foe + "'s blow is blocked") + " (roll: " + attack.text + ").");
   if (!s.hp) {
     countRematchFight(s);
     if (s.permadeath) {
@@ -815,6 +874,7 @@ export function fight(s: State, action: string, random = Math.random) {
     s.gold = Math.floor(s.gold / 2);
     s.phase = "road";
     s.steps = Math.min(3, s.steps);
+    if (s.foe === finalBoss && s.campaignWon) s.rematchWait = 3;
     return notice(s,"Revived by the lantern keeper",s.foe + " defeated you. Your health is restored at the cost of half your gold.");
   }
 }

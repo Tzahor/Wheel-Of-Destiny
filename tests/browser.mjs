@@ -89,6 +89,8 @@ try {
   await click("open:Probabilities");
   assert.match(await p.locator("dialog").innerText(), /Dragon/);
   await click("close");
+  // Land on Treasure: a Battle roll would also turn the enemy wheel and open a fight instead.
+  await p.evaluate(() => (Math.random = () => 0.45));
   await click("spin");
   await p.getByRole("heading", { name: "Wheel result" }).waitFor();
   assert.equal((await state()).spins, 1);
@@ -150,6 +152,7 @@ try {
   await click("menu", m);
   await click("open:Ranking ladder", m);
   await click("rank", m);
+  await click("publish", m);
   assert.match(await m.locator("dialog").innerText(), /Lark/);
   await m.locator("#global-standings").getByText(/Lark/).waitFor();
   const observer=await browser.newPage();
@@ -159,6 +162,7 @@ try {
   const standings=await (await observer.request.get(url+"/api/ladder")).json();
   assert.deepEqual(Object.keys(standings.entries[0]).sort(),["level","name","race","score","wins"]);
   await click("rank",m);
+  await click("publish",m);
   await click("ladder-refresh",observer);
   await observer.locator("#global-standings").getByText(/Lark/).waitFor();
   assert.equal(await observer.locator("#global-standings details").count(),1);
@@ -172,7 +176,7 @@ try {
   await assertPhoneLayout(m);
   await click("menu",m);
   await click("open:Changelog",m);
-  assert.match(await m.locator(".release-notes[open] summary").innerText(),/Version 21/);
+  assert.match(await m.locator(".release-notes[open] summary").innerText(),/Version 22/);
   const oldest=m.locator(".release-notes").filter({hasText:"Version 14"});
   await oldest.locator("summary").click();
   assert.match(await oldest.locator("ul").innerText(),/confirmation/);
@@ -180,7 +184,9 @@ try {
   await m.locator("#dial").waitFor();
   await click("spin", m);
   await click("close", m);
-  assert.equal((await state(m)).spins, creationSpins + 1);
+  // A Battle result turns the enemy wheel straight away, so it counts two spins.
+  const afterSpin = await state(m);
+  assert.equal(afterSpin.spins - creationSpins, afterSpin.lastAdventure === "Battle" ? 2 : 1);
   const first = await fetch(url + "/api/saves/1", {
     headers: { Authorization: "Bearer " + code },
   }).then((r) => r.json());
@@ -220,6 +226,7 @@ try {
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       );
+      await page.evaluate(() => (Math.random = () => 0.45));
       await click("spin", page);
       await page.getByRole("heading", { name: "Wheel result" }).waitFor();
       await click("close", page);
@@ -368,7 +375,7 @@ try {
     await enter({phase:"choice",event:"Discovery"},rng);
     await click("choice:search",adventure);
     await adventure.getByRole("heading",{name:heading,exact:true}).waitFor();
-    assert.match(await adventure.locator("#panel").innerText(),/against 10/);
+    assert.match(await adventure.locator("#panel").innerText(),/needed 10/);
     await click("close",adventure);
   }
   await enter({phase:"thread",event:"Blessing"},0);
@@ -439,8 +446,10 @@ try {
   await campaign.evaluate(() => (Math.random = () => 0));
   await turn();
   await campaign.reload();
-  assert.equal(await campaign.locator(".training-track del").count(),14);
-  assert.equal(await campaign.locator("path.wedge").count(),1);
+  // Strength is now rank 15, so the Training Wheel skips it; the next attribute's
+  // struck ranks and open wedges still cover all fifteen ranks.
+  assert.notEqual((await state(campaign)).training, "Strength");
+  assert.equal(await campaign.locator(".training-track del").count() + await campaign.locator("path.wedge").count(),15);
   await turn();
   await click("open:Travel stance", campaign);
   await click("route:Bold", campaign);
@@ -480,6 +489,7 @@ try {
   await campaign.getByRole("heading", { name: "The beacon burns" }).waitFor();
   await click("open:Ranking ladder",campaign);
   await click("rank",campaign);
+  await click("publish",campaign);
   const winnerView=await browser.newPage();
   await winnerView.goto(url);await click("open:Ranking ladder",winnerView);
   const portrait=winnerView.locator("#global-standings .champion-thumb").first();
@@ -487,6 +497,8 @@ try {
   assert.equal(await portrait.evaluate(async img=>{await img.decode();return img.naturalWidth;}),224);
   await winnerView.close();await click("close",campaign);
   await click("prestige", campaign);
+  assert.equal((await state(campaign)).prestige, 0, "prestige asks before resetting");
+  await click("confirm-yes", campaign);
   assert.equal((await state(campaign)).prestige, 1);
   const interrupted = await browser.newPage();
   await interrupted.goto(url);

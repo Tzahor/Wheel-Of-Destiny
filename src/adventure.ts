@@ -2,7 +2,7 @@ import { storeArmoryWeapon } from "./inventory.ts";
 import type { State } from "./engine.ts";
 import { options, type Outcome } from "./content.ts";
 import { weaknessEffect } from "./weakness.ts";
-import { originChoices, record, rolledStats, stageTitle, steps } from "./origin.ts";
+import { originChoices, rankAdjustment, record, rolledStats, stageTitle, steps } from "./origin.ts";
 import { rankNames } from "./ranks.ts";
 
 export const core = ["Strength", "Intelligence", "Speed", "Durability", "Combat mastery"];
@@ -10,7 +10,7 @@ export const activities = ["Training", "Practice", "Prize", "Armory", "Weapon ma
 type Reward = "Raid an armory" | "Recruit a friend" | "Claim a purse" | "Restock potions";
 const rewards: Record<Reward, string> = {
   "Raid an armory": "Roll a weapon and its mastery. A higher Attack equips it automatically.",
-  "Recruit a friend": "For three eligible spins, your friend favors treasure, training and sanctuary on the road, rarer relics in treasure, and higher practice or weapon mastery ranks.",
+  "Recruit a friend": "A companion joins you. For three eligible spins, your friend favors treasure, training and sanctuary on the road, rarer relics in treasure, and higher practice or weapon mastery ranks.",
   "Claim a purse": "Collect 20 gold.",
   "Restock potions": "Gain two healing potions.",
 };
@@ -23,6 +23,7 @@ export type Prize = keyof typeof prizeTables;
 export function prizeWheel(source: Prize) {
   return options(Object.keys(rewards), "chest").map((o,i) => ({
     ...o, weight:prizeTables[source][i], detail:rewards[o.name as Reward],
+    ...(o.name === "Recruit a friend" && { label: "A companion joins" }),
   }));
 }
 export function trainable(s: State) {
@@ -46,8 +47,10 @@ export function activityTitle(s: State) {
 }
 export function activityWheel(s: State): Outcome[] {
   switch (s.activity) {
-    case "Training": return options(trainable(s), "spark").map(o => ({
-      ...o, weight:1, label:stageTitle(o.name, s.rolls), detail:"Current rank " + rankOf(s,o.name) + " / 15",
+    // Skip attributes already at rank 15, unless every one is.
+    case "Training": return options(trainable(s).filter(k => rankOf(s,k) < 15).length ? trainable(s).filter(k => rankOf(s,k) < 15) : trainable(s), "spark").map(o => ({
+      ...o, weight:1, label:stageTitle(o.name, s.rolls),
+      detail:"Current rank " + (s.origin ? rankAdjustment(record(s.rolls), o.name, rankOf(s,o.name), s.weaknessCleared, s.prestige).value : rankOf(s,o.name)) + " / 15",
     }));
     case "Practice": return originChoices(s.training,s.rolls).filter(o => Number(o.name) >= rankOf(s,s.training));
     case "Prize": return prizeWheel(s.prizes[0]);
@@ -78,13 +81,13 @@ export function resolveActivity(s: State, name: string) {
       return;
     case "Practice": {
       const previous = rankOf(s,s.training);
-      const priorDurability = s.origin && s.training === "Durability" ? rolledStats(s.rolls,s.weaknessCleared).durability : previous;
+      const priorDurability = s.origin && s.training === "Durability" ? rolledStats(s.rolls,s.weaknessCleared,s.prestige).durability : previous;
       if (s.origin && weaknessEffect(record(s.rolls).Weakness) === s.training) s.weaknessCleared = true;
       if (s.training === "Weapon mastery") s.weaponMastery = Number(name);
       else if (s.origin) s.rolls[steps(s.rolls).indexOf(s.training)] = name;
       else s.legacyRanks[core.indexOf(s.training)] = name;
       if (s.training === "Durability") {
-        const current = s.origin ? rolledStats(s.rolls,s.weaknessCleared).durability : Number(name);
+        const current = s.origin ? rolledStats(s.rolls,s.weaknessCleared,s.prestige).durability : Number(name);
         const gain = 2 * (current - priorDurability);
         s.maxHp += gain; s.hp += gain;
       }

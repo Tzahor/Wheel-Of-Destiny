@@ -39,6 +39,61 @@
 - Continue after victory to face the Sovereign again after 10 completed fights, then 15, then every 20. Wins and losses against other enemies count. Claim your prizes, then the next road or enemy wheel guarantees the rematch. Prestige resets the cycle.
 - Choose Easy, Hard or Brutal in Settings between fights. Hard is the default. Easy uses the previous scaling. Brutal grants the largest increases to enemy health and damage as adventure spins accumulate.
 
+## Version 22 · Clearer results, safer saves and phone comfort
+
+- **Prestige now matters.** Each prestige journey adds +1 per prestige to Strength, Intelligence, Speed, Durability and Combat mastery (up to rank 15). A ★ badge with your prestige count shows beside your level and on the Character page.
+- Losing a Sovereign rematch no longer traps you. The Sovereign returns after 3 normal Road Wheel spins, so you can earn XP and gold before trying again.
+- Tempering starts at 15 gold and costs 5 gold more each time.
+- Healing potions restore 30% of your maximum health instead of a flat 14. The Heal button shows the amount.
+- Once you own every relic, the Treasure Wheel offers a royal purse (30 gold), a moon shard cache (3 shards) or a master smith (a free temper).
+- A natural 1, 2 or 3 on the hit die always misses, so even the strongest hero misses about 15% of strikes.
+- Heroes whose five rolled attributes add up to 20 or less start with 2 skill points and an extra potion.
+- The Training Wheel skips attributes already at rank 15.
+- After the campaign, guardians on the road rotate through all five chapters instead of repeating the Gate Eater.
+- Rest is no longer offered at a sanctuary when your health and mana are already full.
+- The Bestiary labels the Sovereign of Ash as the final boss, cleared chapters on the World map say **Cleared**, and the ending names the place where you won. Rematch victories have their own ending text.
+- If your fifth guardian is a region guardian, beating it now also opens the next chapter. Before, you had to beat that guardian a second time.
+- After the fifth guardian falls, the road no longer sends region guardians at you again before the Sovereign of Ash.
+- Beating the Sovereign of Ash, and choosing **Continue the journey**, now restores your health and mana like other guardian victories.
+- **Begin a prestige journey** now asks first and lists what resets and what carries over. Your achievements, bestiary and Permadeath choice now carry over.
+- Prestige journeys can roll the **Celestial** race (+1 Fate, Intelligence and Speed). It was promised before but never appeared on the character wheels.
+- XP messages now show the XP you actually get: 19 for a fight, 13 for charting ruins. Before, they left out the 5 XP every road step gives.
+- A curse now counts down on every Road Wheel spin, including Sovereign rematch spins.
+- Fight buttons show turns left while a power is cooling down, and Dodge shows its real cost (3 stamina). "1 potions", "1 turns" and "1 outcomes" now read correctly.
+- **You took** in the last exchange now includes the health a Bloodbound relic costs.
+- The Quest journal caps **Bosses defeated** at 5 / 5, the Bestiary counts the Keeper of Teeth, and character ranks no longer show their number twice. Extra guardian kills no longer add ladder points.
+- Ranked wheels (weapon and fist mastery, Strength, Intelligence, Speed and every other 15-rank wheel) now shade from pale parchment at rank 1 through brass to deep ember at the top rank, so you can tell how high a roll landed at a glance. Labels switch to dark text on the pale wedges. Odds are unchanged.
+- The pointer no longer stops dead-centre. It can come to rest anywhere inside the winning wedge, sometimes right beside the next one. Odds are unchanged.
+- The winning wedge now stays lit for a moment before its result opens. Rare and better results take their rarity colour. Reduced motion skips the pause.
+- Meeting an enemy opens **A foe appears**, and a boss opens **A guardian blocks the road**, each with the enemy's painting.
+- Finishing character creation first shows your last roll (such as your weapon or fist mastery) with its rank, then **Meet your hero** opens **Your hero**, a summary of race, fate, health, powers, weapon with its mastery, and weakness. Begin the March from there or add the hero to the ranking ladder.
+- The Weapon wheel reads **Armed** and **Unarmed**, and the Power count wheel reads **No powers**, **1 power**, **2 powers** and so on. Existing characters keep their rolls.
+- Race results no longer show a broken character between the race and its bonus.
+- **Strike** is now the main fight button. Spin and Strike fit on a 1440×900 screen without scrolling, and enemy paintings shrink on short screens instead of stretching.
+- Erasing a slot, loading a cloud copy and importing a save now ask inside the game and name the character that will be replaced. **New journey in this slot** moved to its own **Start over** section at the bottom of Save slots.
+- Error messages are written for players. An unreadable file, full browser storage or an unreachable cloud each explain what happened and that your progress is safe.
+- Where offline play can't be set up, the game says so plainly and confirms progress still saves on the device.
+- Keyboard play: focus returns to the next action after every move and closed window, and **Space** spins the wheel.
+- On phones, text is at least 11 px, buttons and menu rows are at least 44 px tall, and the breadcrumb no longer overlaps the gold counter.
+- Your equipped relic's damage no longer raises the odds of Discovery, Treasure, Omen or rarer relics. Only luck does, as the Skill tree says.
+- Fate tilts the Road Wheel half as much as before, toward **Treasure**, **Train** and **Sanctuary** instead of Discovery. A Chosen one now sees Battle about 9% of the time instead of 4%, so fortunate heroes still fight and train.
+- **Train** comes up more often on the Road Wheel: about 14% of spins, up from about 10%.
+- **Fights can be missed again.** Strikes and spells now roll D20 plus half your Attack (or your full Magic) against the enemy's defense, which rises with each region and difficulty. Damage still uses your full Attack. Road enemies and guardians have more health to match. Before this change, most heroes hit almost every time and killed road enemies in one blow.
+- Combat buttons show whether a move is physical or magic and how the enemy takes it (for example **+50%** or **−25%**). Mana and Stamina meters sit beside the exchange.
+- Fight and journal entries lead with what happened ("Your strike hits for 14"). The dice detail follows in smaller text.
+- A **Battle** result goes straight to the enemy wheel without an extra window.
+- New **Quick results** setting, off by default: ordinary results show as a short message. Rare finds, ranks and fights still open a window.
+- The wheel names its stage (Creation, Road, Encounter, Training, Reward), and the main one is now the **Road Wheel**. Your stance, weather, curse and companion are listed under it with their effects. The stance menu explains each stance.
+- During creation, the sidebar shows your character sheet filling in as you roll.
+- The Character page has Identity, Combat and Origin sections, no repeated rows, and one Weapon line. Unarmed heroes see their Fist mastery.
+- Training shows your effective rank, with racial and power modifiers applied, so the result matches the Character page.
+- Publishing to the ranking ladder shows a preview of the public entry first. If the board can't be reached, it says so and offers **Try again**.
+- Achievements say how to earn them. The Bestiary counts creatures seen out of the total. The Skill tree shows each skill's level and what one point adds.
+- **Omen** shows its stakes: +1 luck for good, a fate roll that wins 18 gold or costs 4 health, or the Curse Wheel. **Evolve** names the permanent bonus each form can grant and that you evolve only once.
+- Permadeath is explained where you choose it. Relic traits are explained beside each relic instead of in a footnote.
+- The sidebar highlights the page you have open, and the breadcrumb names it. Opening a page from the phone menu closes the menu.
+- Enemy paintings appear only in fights, and the World map no longer repeats the chapter art.
+
 ## 1.0.0 · Playable campaign milestone
 - Added the three-region Ashen Chronicle, custom creation, branching wheel encounters, tactical combat, crafting, trade, relics, character training and prestige.
 - Added illustrated desktop and touch layouts, synthesized sound, configurable motion and independent volume controls.

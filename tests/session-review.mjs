@@ -14,6 +14,8 @@ export async function reviewSessions(browser, origin) {
     });
     await Promise.all(pages.map(page => page.goto(origin)));
     const play = async page => {
+      // Land on Treasure so every play is exactly one spin; Battle would chain into the enemy wheel.
+      await page.evaluate(() => (Math.random = () => 0.45));
       await page.locator('[data-act="spin"]').tap();
       await page.getByRole("heading", {name:"Wheel result"}).waitFor();
       await page.locator('#panel [data-act="close"]').last().tap();

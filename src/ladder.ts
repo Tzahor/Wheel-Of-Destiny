@@ -15,7 +15,8 @@ export function score(s: State) {
       powers(s.rolls).reduce((n, p) => n + p.strength + p.control, 0) +
       s.level * 10 +
       s.wins * 5 +
-      s.bossesDefeated * 50 +
+      // Five guardians open the finale; later guardian kills don't add ladder points.
+      Math.min(5, s.bossesDefeated) * 50 +
       s.prestige * 150,
   );
 }

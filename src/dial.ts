@@ -22,7 +22,7 @@ function tickPath(major: boolean) {
 }
 const ticks = tickPath(true) + tickPath(false);
 
-function captionMarkup(caption: string, start: number, end: number) {
+function captionMarkup(caption: string, start: number, end: number, ink = "#f7eacb") {
   const mid = (start + end) / 2;
   const [x, y] = point(mid, 110);
   const half = Math.min(90, (end - start) / 2) * Math.PI / 180;
@@ -30,7 +30,7 @@ function captionMarkup(caption: string, start: number, end: number) {
   const size = Math.min(14, 100 / (0.6 * caption.length), 90 * Math.sin(half));
   const width = caption.length * 0.6 * size;
   return '<text transform="translate(' + x + ' ' + y + ') rotate(' + (mid - 90) +
-    ')" text-anchor="middle" y="' + 0.3 * size + '" fill="#f7eacb" font-family="Georgia" font-size="' +
+    ')" text-anchor="middle" y="' + 0.3 * size + '" fill="' + ink + '" font-family="Georgia" font-size="' +
     size + '" textLength="' + width + '" lengthAdjust="spacingAndGlyphs">' + escapeText(caption) + '</text>';
 }
 
@@ -42,7 +42,7 @@ export function dial(items: Outcome[], angle: number) {
     return '<g class="slice"><title>' + escapeText(caption) + ' · ' + percent.toFixed(2) +
       '%</title><path class="wedge ' + item.rarity.toLowerCase() + '" d="' + arc +
       '" fill="' + item.color + '" stroke="#be9e62" stroke-width="1"/>' +
-      captionMarkup(caption, start, end) + '</g>';
+      captionMarkup(caption, start, end, item.ink) + '</g>';
   }).join("");
   return (
     '<svg id="dial" viewBox="0 0 400 400" role="img" aria-label="Weighted wheel with ' + items.length + ' outcomes"><defs><radialGradient id="shade"><stop stop-opacity=".45"/><stop offset=".55" stop-opacity="0"/><stop offset="1" stop-opacity=".23"/></radialGradient><linearGradient id="brass" x2=".8" y2="1"><stop stop-color="#e7d099"/><stop offset=".27" stop-color="#856a3e"/><stop offset=".5" stop-color="#d8b878"/><stop offset=".8" stop-color="#665438"/><stop offset="1" stop-color="#d6b472"/></linearGradient></defs><circle cx="200" cy="200" r="191" fill="#121a18" stroke="url(#brass)" stroke-width="5"/><circle cx="200" cy="200" r="184" fill="none" stroke="#88734c"/>' +
