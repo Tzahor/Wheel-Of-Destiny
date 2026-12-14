@@ -140,3 +140,6 @@ Owner's choices, all implemented:
 - The Bestiary, World map and ending labels are fixed.
 
 Four existing tests encoded the old rules and were updated: Rest always offered, retraining a rank-15 Strength, rematch due right after a loss, and the browser training-track check. One new test covers the design rules. 48 engine tests, the build and the browser suite passed. The prestige badge and confirmation text were checked in the dev preview. Balance after these changes has not been re-simulated, and physical-device coverage stays open.
+
+## 2026-12-14 - Public playtest release
+Published Sites version 22 to the existing public URL with the same D1 binding and migrations. All 48 engine tests, the hosted build and the browser suite passed. A fresh Edge session emulating Pixel 7 loaded the live wheel. The live index-CGzsLMjB.js and sw.js matched the supplied release byte for byte. The leaderboard returned HTTP 200 and valid JSON. Physical phone testing remains open.

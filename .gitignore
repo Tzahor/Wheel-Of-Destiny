@@ -9,3 +9,5 @@ test-results/
 qa/reference.jpg
 
 /hosting/
+/.codex-attachments/
+/.claude/worktrees/
