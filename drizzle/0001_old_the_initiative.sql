@@ -1,0 +1,1 @@
+ALTER TABLE `character_ladder` ADD `portrait` text;
