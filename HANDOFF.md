@@ -1,6 +1,6 @@
 # Wheel of Destiny: handoff notes
 
-Read this before changing anything. It records what was done, why, and how the project is set up, so nobody has to explain it again. Last updated 2026-12-14, after the Version 22 playtest round.
+Read this before changing anything. It records what was done, why, and how the project is set up, so nobody has to explain it again. Last updated 2026-12-15, after the Version 23 combat changes (not yet published to the live site).
 
 Other docs in this folder: `AGENTS.md` (house rules), `CHANGELOG.md` (what players see), `PROGRESS.md` (milestone log), `ARCHITECTURE.md`, `GAME_DESIGN.md`, `TESTING.md`.
 
@@ -48,13 +48,17 @@ For quick phone tests without Codex. It has no offline play and its saves are se
 
 - Vite + TypeScript PWA, no framework. UI is HTML strings in `src/main.ts` (`btn()`, `row()`, `stat()`, `esc()`, `prose()`, dialogs via `show(page)`, actions via `data-act`). Pure game rules live in `src/engine.ts` and friends.
 - Saves: localStorage `fatebound-v1-<slot>`, validated and migrated in `src/save.ts`. **Every new State field needs a default in `save.ts` for old saves** (see `earned`, `rematchWait`).
-- Checks for any gameplay change (AGENTS.md): `npm test` (48 engine tests), `npm run build`, `npm run test:e2e` (Edge + Firefox + WebKit via playwright-core). Record milestones in `PROGRESS.md` and player-facing changes in `CHANGELOG.md` (Version 22 section).
-- Balance: a simulation script that plays N full campaigns per difficulty and prints win rates per fight type was used (it lived in a temp folder; recreate if needed).
+- Checks for any gameplay change (AGENTS.md): `npm test` (48 engine tests), `npm run build`, `npm run test:e2e` (Edge + Firefox + WebKit via playwright-core). Record milestones in `PROGRESS.md` and player-facing changes in `CHANGELOG.md` (Version 23 section).
+- Balance: `node --experimental-strip-types scripts/simulate.mjs [campaigns] [seed]` plays whole campaigns through the engine with several player policies (env `DIFF=Hard,Brutal` and `POL=naive,smart` filter). Read the GAP between `naive` (strike, drink under 40% HP) and `smart` (guard on the telegraph, heal on a safe turn): if it is near zero, defense does not matter.
 - **Line endings:** most files are CRLF (`engine.ts`, `content.ts`, `origin.ts`, `style.css`, `tests/*.mjs`, `CHANGELOG.md`, ...); `src/main.ts` and `PROGRESS.md` are LF. Git Bash `sed -i` silently strips CRLF. Edit with the Edit tool or Python using `newline=''`.
 
-## 5. Game rules as they stand (Version 22)
+## 5. Game rules as they stand (Version 23)
 
 ### Combat
+- **Telegraph:** the enemy telegraphs a heavy blow every third turn (`heavyTurn(s)` in `engine.ts`, also used by the battle card). Hard/Brutal bosses (guardians and the Sovereign) are **enraged** below half health and telegraph every other turn.
+- **Guard** on a heavy turn braces: that blow is cut by 70% (`braceKeeps` = 0.3) and you counter for half a strike. On other turns it only restores mana and stamina. **Dodge** (3 stamina, D20 vs 12) avoids any blow outright but never counters.
+- Bosses on **Hard and Brutal only** (`toughBoss` in `engine.ts`; Easy bosses are plain fights with the ordinary telegraph): heavy blows x1.5 (`bossHeavyScale`), a brace lets 30% of a heavy blow through, and no single hit takes more than 30% of their health (`bossHitCap`). Road monsters are uncapped.
+- **Spells never miss or graze** (Cast and powers skip the hit roll; the D20 only rolls crits). Cast is D10 + Magic + relic + temper + enchant for 3 mana; a power is D12 + Magic + its strength. Weaknesses apply, so Cast is the tool against physical-resistant monsters. `spellRows()` in `main.ts` shows these ranges.
 - Hit roll: D20 + half Attack (spells: full Magic) against enemy defense = 13 + region + difficulty step (+1 for guardians). Damage uses full Attack.
 - **A natural 1, 2 or 3 always misses** (about 15%). Below defense = graze for 1.
 - Enemy base HP: road 24, guardians 30; scales with adventure spins and difficulty (`src/difficulty.ts`).
@@ -104,6 +108,8 @@ For quick phone tests without Codex. It has no offline play and its saves are se
 ## 7. Open items
 
 - Real-phone testing of Version 22 on the live site.
-- Balance after the Version 22 changes (150 simulated campaigns each): Easy and Hard 100% reach the ending (Hard Sovereign about 79% per attempt). Brutal 149/150 reach it, but the Sovereign wins only about 17% of attempts, so Brutal players need several tries. Watch for feedback.
+- Balance after Version 23 (150 simulated campaigns per cell, seed 7), Sovereign win per attempt, plain striking vs telegraph-aware: Easy 75% vs 100%, Hard 49% vs 86%, Brutal 12% vs 14% (deaths per campaign 22.8 vs 8.4). Tuning knobs: `bossHeavyScale`, `braceKeeps`, `bossHitCap` in `engine.ts`. Open calls for the owner: Brutal is rough for everyone, and Hard may punish players who ignore the telegraph.
+- Magic audit (Version 23 round): all 100 powers work in combat and the Cast and power buttons, costs and cooldown show correctly. But about half of all heroes (205 of 400 sampled) roll no powers, so they have no Cast at all and fight with Strike only (they still beat physical-resistant monsters, which just take about twice as long: about 3.3 turns against 1.8). Basic Cast averaged 13 damage against 34 for Strike before spells were made to always land (Version 23). A caster who spends powers sensibly matches a Strike-only player on Hard (89% vs 88% Sovereign wins) and does worse on Brutal (6% vs 11%). Cast and power damage is now shown on Character and Inventory. After the change, casters kill physical-resistant monsters in about 2.0 turns instead of 3.4 (simulator, `arcane` policy), but Strike is still better against bosses and neutral monsters, so Sovereign win rates did not move. Simulator flags: `CASTERS=1`, `NOPOWER=1`, `FOES=1`, policies `mage` and `magecast`.
+- Not yet addressed from the playtest round: magic and mana have no real role (Cast does about half a strike), the skill tree has one sensible pick, gold has few sinks, prestige is only +1 attributes, and each spin costs 2-4 popups.
 - Not playtested by the agents: phone layouts, crafting and selling, permadeath.
-- Small known oddities left as-is: effective ranks can exceed 15 through racial bonuses (the meter caps the display); fight log "hits for 60" versus exchange panel "dealt 35" (panel shows HP actually removed).
+- Small known oddities left as-is: effective ranks can exceed 15 through racial bonuses (the meter caps the display).

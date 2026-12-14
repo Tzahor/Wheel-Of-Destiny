@@ -94,6 +94,18 @@
 - The sidebar highlights the page you have open, and the breadcrumb names it. Opening a page from the phone menu closes the menu.
 - Enemy paintings appear only in fights, and the World map no longer repeats the chapter art.
 
+## Version 23 · Combat that rewards reading the enemy
+
+- Heavy blows were already telegraphed (every third turn); now Guard and Dodge are worth using. **Guard on a telegraphed heavy turn braces**: the blow is cut by 70% and you counter for half a strike. Guard on an ordinary turn still only restores mana and stamina. **Dodge** can avoid any blow at the cost of stamina, but it is a roll and it gives no counter.
+- On **Hard and Brutal**, guardians and the Sovereign are tougher (Easy bosses are unchanged): their heavy blows hit 50% harder, no single hit takes more than 30% of their health, and **below half health they are enraged** and telegraph a heavy blow every other turn. Road monsters are unchanged.
+- **Spells never miss.** Cast and powers skip the hit roll, so they never whiff or graze; the D20 only decides critical hits. Enemy weaknesses still apply, so Cast is the answer to monsters that resist physical damage (Wandering Wraith, Ironroot Colossus, Mirror Husk).
+- **Character and Inventory now show spell damage**: a Cast damage line and a damage range and mana cost for each power, next to Strike damage. Heroes with no powers see none, because they cannot cast.
+- The combat log notes when the boss hit cap trimmed a blow.
+- The combat log now reports the damage actually dealt, so it matches the exchange panel (no more "hits for 60" when 35 health remained).
+- Gold in the top bar stays current behind a result popup.
+- Equipping a relic now tells you how your bonus damage changed, since swapping can lose an affix bonus such as Bloodbound.
+- Added `scripts/simulate.mjs`, a balance simulator (see HANDOFF).
+
 ## 1.0.0 · Playable campaign milestone
 - Added the three-region Ashen Chronicle, custom creation, branching wheel encounters, tactical combat, crafting, trade, relics, character training and prestige.
 - Added illustrated desktop and touch layouts, synthesized sound, configurable motion and independent volume controls.

@@ -657,10 +657,23 @@ export function powerCost(s: State, control = 0) {
     (control >= 12 ? 2 : control >= 4 ? 1 : 0)
   );
 }
+// Hard and Brutal bosses (guardians and the Sovereign) are tougher; Easy leaves them as ordinary fights with a telegraph.
+const toughBoss = (s: State) => isBoss(s.foe) && s.difficulty !== "Easy";
+// A tough boss turns on you below half health and telegraphs a heavy blow every other turn.
+export const enraged = (s: State) => toughBoss(s) && s.enemyHp * 2 <= s.enemyMax;
+// The turn the enemy telegraphs a heavy blow. The battle card reads this same rule.
+export const heavyTurn = (s: State) => enraged(s) ? s.turn % 2 === 1 : s.turn % 3 === 2;
+// No single hit takes more than this share of a boss's health, so bosses outlast the first telegraph.
+const bossHitCap = 0.3;
+// Tuning: boss heavy blows scale by this, and a brace lets this share of a heavy blow through.
+const bossHeavyScale = 1.5, braceKeeps = 0.3;
 export function fight(s: State, action: string, random = Math.random) {
   if (s.phase !== "fight") throw Error("No active battle");
   const stats = attributes(s);
-  const heavy = s.turn % 3 === 2;
+  const heavy = heavyTurn(s);
+  let braced = false;
+  // A hit is capped for bosses and by the health the enemy has left, so the log and the panel report the same number.
+  const limit = (n: number) => Math.min(n, s.enemyHp, toughBoss(s) ? Math.ceil(s.enemyMax * bossHitCap) : Infinity);
   let guard = 0;
   let damage = 0;
   let report = "";
@@ -687,22 +700,27 @@ export function fight(s: State, action: string, random = Math.random) {
       0,
       random,
     );
-    // A natural 1 to 3 always misses, so even the strongest hero can whiff.
-    const whiff = hit.raw <= 3;
+    // A natural 1 to 3 always misses, so even the strongest hero can whiff. Spells never miss or graze:
+    // the D20 only decides critical hits, which is what Cast trades its lower damage for.
+    const whiff = !magic && hit.raw <= 3;
+    const lands = magic || (!whiff && (hit.total >= defense || hit.raw === 20));
     damage =
       whiff
         ? 0
-        : hit.total >= defense || hit.raw === 20
+        : lands
           ? dmg.total *
             (hit.raw > 20 - stats.critical ? stats.criticalDamage : 1)
           : 1;
-    damage = enemyDamage(s.foe,magic ? "magic" : "physical",damage);
+    const full = enemyDamage(s.foe,magic ? "magic" : "physical",damage);
+    damage = limit(full);
+    // Say so when the boss hit cap trimmed the blow, since the dice total would otherwise not match the damage.
+    const trimmed = toughBoss(s) && full > Math.ceil(s.enemyMax * bossHitCap) ? " · boss hit cap " + Math.ceil(s.enemyMax * bossHitCap) : "";
     // Plain outcome first; the dice stay in brackets for players who want them.
     const verb = magic ? "Your spell" : "Your strike";
-    const outcome = whiff ? " misses" : hit.total >= defense || hit.raw === 20
-      ? (hit.raw > 20 - stats.critical ? " lands a critical hit for " : " hits for ") + damage
+    const outcome = whiff ? " misses" : lands
+      ? (hit.raw > 20 - stats.critical ? " lands a critical hit for " : magic ? " strikes true for " : " hits for ") + damage
       : " grazes for " + damage;
-    report = verb + outcome + " (roll: " + hit.text + ", needed " + defense + " · damage " + dmg.text + ")";
+    report = verb + outcome + " (" + (magic ? "crit roll: " + hit.text : "roll: " + hit.text + ", needed " + defense) + " · damage " + dmg.text + trimmed + ")";
     if (magic && damage) s.burn = 2;
     if (affix(s) === "Bloodbound") {
       selfCost = s.hp - Math.max(1, s.hp - 2);
@@ -766,8 +784,10 @@ export function fight(s: State, action: string, random = Math.random) {
       0,
       random,
     );
-    damage = enemyDamage(s.foe,"magic",roll.total);
-    report = ability + " deals " + damage + " damage for " + cost + " mana. " + gift.detail + " (roll: " + roll.text + ")";
+    const full = enemyDamage(s.foe,"magic",roll.total);
+    damage = limit(full);
+    const trimmed = toughBoss(s) && full > Math.ceil(s.enemyMax * bossHitCap) ? " · boss hit cap " + Math.ceil(s.enemyMax * bossHitCap) : "";
+    report = ability + " deals " + damage + " damage for " + cost + " mana. " + gift.detail + " (roll: " + roll.text + trimmed + ")";
   } else if (action === "dodge") {
     if (s.stamina < 3) throw Error("Dodging needs 3 stamina.");
     s.stamina -= 3;
@@ -776,8 +796,15 @@ export function fight(s: State, action: string, random = Math.random) {
     report =
       (guard === 30 ? "You dodge the next blow" : "Your dodge falters") + " (roll: " + roll.text + ", needed 12)";
   } else if (action === "guard") {
-    report = "Guard raised by 8 for this turn. Recovered " + Math.min(4,12-s.mana) + " mana and " + Math.min(3,10-s.stamina) + " stamina";
     guard = 8;
+    report = "Guard raised by 8 for this turn. Recovered " + Math.min(4,12-s.mana) + " mana and " + Math.min(3,10-s.stamina) + " stamina";
+    // Bracing against a telegraphed heavy blow always works: it cuts that blow by 70% and ripostes for half a strike.
+    if (heavy) {
+      braced = true;
+      const riposte = die(6, stats.attack + damageBonus(s), 0, random);
+      damage = limit(enemyDamage(s.foe, "physical", Math.ceil(riposte.total / 2)));
+      report = "You brace for the heavy blow and counter for " + damage + ". Recovered " + Math.min(4,12-s.mana) + " mana and " + Math.min(3,10-s.stamina) + " stamina";
+    }
     s.stamina = Math.min(10, s.stamina + 3);
     s.mana = Math.min(12, s.mana + 4);
   } else if (action === "potion") {
@@ -853,10 +880,13 @@ export function fight(s: State, action: string, random = Math.random) {
     return notice(s,"You defeated " + s.foe,reward);
   }
   const attack = die(heavy ? 8 : 4, enemyAttackBonus(s,heavy), 0, random);
-  const incoming = Math.max(
+  // Boss heavy blows land harder, so taking one while you strike is a real cost.
+  const power = heavy && toughBoss(s) ? Math.ceil(attack.total * bossHeavyScale) : attack.total;
+  let incoming = Math.max(
     0,
-    attack.total - guard - stats.armor - (heavy ? stats.resistance : 0),
+    power - guard - stats.armor - (heavy ? stats.resistance : 0),
   );
+  if (braced) incoming = Math.ceil(incoming * braceKeeps);
   const taken = Math.min(s.hp,incoming);
   s.hp -= taken;
   s.lastTaken = selfCost + taken;

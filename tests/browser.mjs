@@ -176,7 +176,7 @@ try {
   await assertPhoneLayout(m);
   await click("menu",m);
   await click("open:Changelog",m);
-  assert.match(await m.locator(".release-notes[open] summary").innerText(),/Version 22/);
+  assert.match(await m.locator(".release-notes[open] summary").innerText(),/Version 23/);
   const oldest=m.locator(".release-notes").filter({hasText:"Version 14"});
   await oldest.locator("summary").click();
   assert.match(await oldest.locator("ul").innerText(),/confirmation/);

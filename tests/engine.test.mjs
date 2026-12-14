@@ -13,6 +13,7 @@ import {
   train,
   xp,
   choices,
+  isBoss,
 } from "../src/engine.ts";
 import { die, select, spans, landing } from "../src/wheel.ts";
 import { save, read, validate, key } from "../src/save.ts";
@@ -712,7 +713,7 @@ test("only road rolls count toward scaling and suppress the last adventure acros
     a.turn=b.turn=2;
     a.hp=b.hp=32;
     fight(a,"strike",()=>0);fight(b,"strike",()=>0);
-    assert.equal(a.hp-b.hp,5);
+    assert.equal(a.hp-b.hp,5); // Easy bosses hit like any other enemy.
   }
 });
 test("old victory and pending prize saves can continue with the same hero and no final boss wedge",async()=>{
@@ -958,4 +959,77 @@ test("design changes: prestige ranks, underdog help, temper cost, potions, late 
   assert.equal(seen.size,regions.length,"post-victory guardians rotate through every chapter");
   const rest={...fresh("Calm",false),phase:"choice",event:"Sanctuary"};
   assert.ok(!choices(rest).some(c=>c[0]==="rest"));rest.hp--;assert.ok(choices(rest).some(c=>c[0]==="rest"));
+});
+
+test("heavy blows follow the telegraph rhythm and bosses enrage below half health", async () => {
+  const { heavyTurn, enraged } = await import("../src/engine.ts");
+  const { regions } = await import("../src/content.ts");
+  const boss = regions[0].boss;
+  const hero = (foe, enemyHp, turn) => ({ ...fresh("Scout", false), phase: "fight", foe, enemyHp, enemyMax: 100, turn });
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(turn => heavyTurn(hero(boss, 80, turn))), [false, false, true, false, false, true]);
+  assert.deepEqual([0, 1, 2, 3].map(turn => heavyTurn(hero(boss, 50, turn))), [false, true, false, true], "an enraged boss telegraphs every other turn");
+  assert.ok(enraged(hero(boss, 50, 0)) && !enraged(hero(boss, 51, 0)));
+  assert.ok(!enraged(hero("Ash Marauder", 10, 1)), "road monsters never enrage");
+  const { readFileSync } = await import("node:fs");
+  const ui = readFileSync("src/main.ts", "utf8");
+  assert.ok(ui.includes("heavyTurn(s)") && !ui.includes("% 3 === 2"), "the battle card reads the engine's telegraph rule");
+});
+test("guard braces a telegraphed heavy blow and counters; off the telegraph it only recovers", async () => {
+  const { regions } = await import("../src/content.ts");
+  const run = (foe, turn, action) => {
+    const h = { ...fresh("Scout", false, 0, "Hard"), phase: "fight", foe, enemyHp: 1000, enemyMax: 1000, turn, adventureSpins: 300, spins: 300, hp: 400, maxHp: 400, armor: 0 };
+    fight(h, action, () => 0.5);
+    return { taken: 400 - h.hp, dealt: h.lastDealt };
+  };
+  for (const foe of ["Ash Marauder", regions[0].boss]) {
+    const strike = run(foe, 2, "strike"), guard = run(foe, 2, "guard");
+    assert.ok(guard.taken < strike.taken / 2, foe + ": bracing cuts the heavy blow by more than half");
+    assert.ok(guard.dealt > 0, foe + ": bracing ripostes");
+    assert.equal(run(foe, 0, "guard").dealt, 0, foe + ": an ordinary turn has no counter");
+  }
+});
+test("a boss hit never takes more than 30% of its health", async () => {
+  const { regions } = await import("../src/content.ts");
+  const h = { ...fresh("Scout", false), phase: "fight", foe: regions[0].boss, enemyHp: 100, enemyMax: 100, power: 99 };
+  fight(h, "strike", () => 0.99);
+  assert.equal(h.lastDealt, 30);
+  const road = { ...h, foe: "Ash Marauder", enemyHp: 100, enemyMax: 100 };
+  fight(road, "strike", () => 0.99);
+  assert.ok(road.lastDealt > 30, "road monsters are uncapped");
+});
+test("boss toughening applies to Hard and Brutal only", async () => {
+  const { heavyTurn, enraged } = await import("../src/engine.ts");
+  const { regions } = await import("../src/content.ts");
+  const boss = regions[0].boss;
+  const hero = (difficulty, turn) => ({ ...fresh("Scout", false, 0, difficulty), phase: "fight", foe: boss, enemyHp: 40, enemyMax: 100, turn, power: 99, adventureSpins: 300, spins: 300, hp: 400, maxHp: 400, armor: 0 });
+  assert.ok(!enraged(hero("Easy", 1)) && !heavyTurn(hero("Easy", 1)), "an Easy boss never enrages");
+  assert.ok(heavyTurn(hero("Easy", 2)), "an Easy boss still telegraphs every third turn");
+  for (const mode of ["Hard", "Brutal"]) assert.ok(enraged(hero(mode, 1)) && heavyTurn(hero(mode, 1)));
+  const easy = hero("Easy", 0); easy.enemyHp = easy.enemyMax = 100;
+  fight(easy, "strike", () => 0.99);
+  assert.ok(easy.lastDealt > 30, "no per-hit cap on Easy");
+  const hard = hero("Hard", 0); hard.enemyHp = hard.enemyMax = 100;
+  fight(hard, "strike", () => 0.99);
+  assert.equal(hard.lastDealt, 30);
+});
+test("spells never miss or graze, and Cast beats Strike against monsters that resist physical damage", () => {
+  const hero = foe => ({ ...fresh("Scout", false, 0, "Brutal"), phase: "fight", foe, enemyHp: 9999, enemyMax: 9999, region: 4, power: 6 });
+  const dealt = (foe, action, roll) => { const h = hero(foe); fight(h, action, () => roll); return h.lastDealt; };
+  // A natural 1 whiffs a strike but cannot stop a spell; a low roll short of Brutal defense only grazes a strike.
+  assert.equal(dealt("Rat", "strike", 0), 0);
+  assert.ok(dealt("Rat", "magic", 0) > 1, "a natural 1 cannot stop a spell");
+  assert.equal(dealt("Rat", "strike", 0.25), 1, "a roll short of defense grazes a strike");
+  assert.ok(dealt("Rat", "magic", 0.25) > 1, "a spell never grazes");
+  // Spell damage ignores the hit roll, so identical damage dice give identical damage whatever the D20 shows.
+  const seq = (hit, dmg) => { const h = hero("Rat"); let n = 0; fight(h, "magic", () => [hit, dmg][n++ % 2]); return h.lastDealt; };
+  assert.equal(seq(0.2, 0.5), seq(0.6, 0.5), "the D20 does not change a spell's damage unless it is a critical");
+  // Wandering Wraith resists physical and is weak to magic: averaged over every roll, Cast out-damages Strike.
+  const avg = (foe, action) => Array.from({ length: 100 }, (_, i) => dealt(foe, action, i / 100 + 0.004)).reduce((a, b) => a + b, 0) / 100;
+  assert.ok(avg("Wandering Wraith", "magic") > avg("Wandering Wraith", "strike"));
+});
+test("Character and Inventory show what Cast and each power deal, and non-casters see no spell rows", async () => {
+  const { readFileSync } = await import("node:fs");
+  const ui = readFileSync("src/main.ts", "utf8");
+  assert.ok(ui.includes('row("Cast damage"') && ui.includes("spellRows()"), "combatSummary lists spell damage");
+  assert.ok(ui.includes("if (s.origin && !s.traits[9]) return"), "heroes with no powers get no spell rows");
 });

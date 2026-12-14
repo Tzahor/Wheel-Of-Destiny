@@ -9,7 +9,7 @@ import { activityTitle, rankOf } from "./adventure.ts";
 import { rankNames, rankTier } from "./ranks.ts";
 import { escapeText as esc } from "./markup.ts";
 import { stageTitle, characterRolls } from "./origin.ts";
-import { isBoss, damageBonus, gear, finalBoss } from "./engine.ts";
+import { isBoss, damageBonus, gear, finalBoss, heavyTurn, enraged } from "./engine.ts";
 import { catalog } from "./catalog.ts";
 import { rankings, register, score, publishCharacter, globalRankings } from "./ladder.ts";
 import { weaknessDescription } from "./weakness.ts";
@@ -277,14 +277,29 @@ function strikeRange(attack: number) {
   const bonus = attack + damageBonus(s);
   return (bonus + 1) + "–" + (bonus + 6);
 }
+// Cast and power damage, so a caster can see what magic is worth next to a strike. Heroes with no powers cannot cast.
+function spellRows() {
+  if (s.origin && !s.traits[9]) return "";
+  const stats = attributes(s);
+  const cast = stats.magic + damageBonus(s);
+  return row("Cast damage", (cast + 1) + "–" + (cast + 10) + " · never misses · 3 mana") +
+    powers(s.rolls).map(p => {
+      const g = powerByName.get(p.name);
+      if (!g) return "";
+      const base = stats.magic + p.strength + (g.effect === "burst" ? g.amount : 0);
+      const note = g.effect === "sunder" ? " (+" + g.amount + " vs bosses)" : g.effect === "drain" ? " (+" + g.amount + " below half health)" : "";
+      return row(esc(p.name), (base + 1) + "–" + (base + 12) + " damage" + note + " · " + powerCost(s, p.control) + " mana");
+    }).join("");
+}
 function combatSummary() {
   const stats = attributes(s);
   return row("Attack", String(stats.attack)) +
     row("Strike damage", strikeRange(stats.attack) + " on a hit") +
+    spellRows() +
     '<details class="formula-help"><summary>How strikes work</summary><p>To hit, roll D20 + ' + Math.floor(stats.attack / 2) +
     " (half your Attack) and reach the enemy's defense. Damage is D6 + " + stats.attack + " Attack + " + gear(s) + " relic + " + s.upgrades +
     " temper + " + (s.enchanted ? 3 : 0) + " enchant. A critical hit deals ×" + stats.criticalDamage +
-    " damage. Falling short of defense grazes for 1, and a natural 1 to 3 always misses.</p></details>";
+    " damage. Falling short of defense grazes for 1, and a natural 1 to 3 always misses. Spells never miss or graze: Cast deals D10 + Magic + relic + temper + enchant, a power deals D12 + Magic + its strength, and enemy weaknesses apply to both. Casting is the answer to monsters that resist physical damage.</p></details>";
 }
 const originStats = ["strength", "intelligence", "speed", "durability", "combatMastery", "dexterity", "constitution"];
 const combatOrder = ["magic", "armor", "resistance", "dodge", "critical", "criticalDamage", "luck"];
@@ -304,7 +319,7 @@ function guide() {
   const descriptions = Object.keys(attributeGuide).map(stage => [stage,attributeEffect(stage,s.origin)]);
   descriptions.push(
     ["Attack","Half of it adds to the D20 to hit; all of it adds to the D6 damage roll on a strike."],
-    ["Magic","Adds to the hit and damage rolls for basic casts and the damage roll for learned powers."],
+    ["Magic","Adds to the damage roll for basic casts and learned powers. Spells never miss; the D20 only decides critical hits."],
     ["Critical","Each point adds one critical face to the D20 for strikes and basic casts. Critical Damage is the multiplier."],
     ["Armor and Resistance","Armor reduces incoming damage every turn. Resistance reduces heavy blows further."],
     ["Dodge","Adds to your D20 when you take the Dodge action."],
@@ -529,9 +544,9 @@ function encounterCard() {
     head = s.foe;
     art = isBoss(s.foe) ? "boss" : "monster";
     story =
-      s.turn % 3 === 2
-        ? "The enemy draws back for a heavy blow."
-        : "Your foe advances. Choose your next move.";
+      heavyTurn(s)
+        ? "The enemy draws back for a heavy blow. Guard to brace and counter."
+        : enraged(s) ? "Your foe is enraged and presses the attack." : "Your foe advances. Choose your next move.";
     story += " " + affinityText(s.foe);
     const matchup = (type: "physical" | "magic") => {
       const pct = enemyDamage(s.foe, type, 100) - 100;
@@ -551,7 +566,7 @@ function encounterCard() {
         ...(s.traits[9] && !gifts.some((p) => p.name === s.traits[9])
           ? [["skill", s.traits[9] + (s.cooldown ? " · " + plural(s.cooldown, "turn") : " · " + powerCost(s) + " mana")]]
           : []),
-        ["guard", "Guard · +4 mana"],
+        ["guard", heavyTurn(s) ? "Guard · brace and counter" : "Guard · +4 mana"],
         ["dodge", "Dodge · 3 stamina"],
         ["potion", "Heal " + potionHeal(s) + " · " + plural(s.potions, "potion")],
       ]
@@ -1316,7 +1331,12 @@ async function spin() {
     else if (page === "Wheel result" && prefs.quick && plainResult() && !heroNext) {
       render();
       flash(s.last + (description ? " · " + description : ""));
-    } else show(page, description);
+    } else {
+      // Keep the gold in the top bar current behind the popup (a full render would rebuild the wheel that just landed).
+      const money = app.querySelector(".money");
+      if (money?.lastChild) money.lastChild.textContent = " Gold " + s.gold;
+      show(page, description);
+    }
   } finally {
     busy = false;
     document.body.classList.remove("spinning");
@@ -1529,7 +1549,11 @@ async function act(a: string) {
     manage(s,"sell",arg);
     screen = "Inventory";
   } else if (["equip", "sell-weapon", "sell", "upgrade", "craft", "enchant"].includes(cmd)) {
+    const before = damageBonus(s);
     manage(s, cmd, arg);
+    // Say what a swap did, since a higher-tier relic can still lose damage by dropping an affix such as Bloodbound.
+    if (cmd === "equip" && damageBonus(s) !== before)
+      flash(arg + " equipped · bonus damage +" + before + " → +" + damageBonus(s) + (damageBonus(s) < before ? " (the old relic's affix or set bonus counted for more)" : ""));
   } else if (cmd === "train") {
     train(s, arg);
   } else if (cmd === "difficulty") {
