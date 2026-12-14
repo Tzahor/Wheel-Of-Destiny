@@ -1,6 +1,9 @@
+import { DatabaseSync } from "node:sqlite";
+import { leaderboard } from "../server/leaderboard.mjs";
 import http from "node:http";
 import { createHash, randomUUID } from "node:crypto";
 import {
+  readdirSync,
   readFileSync,
   writeFileSync,
   renameSync,
@@ -13,6 +16,21 @@ import { validate } from "../src/save.ts";
 const root = path.resolve("dist"),
   data = path.resolve(process.env.SAVE_DIR || ".cloud-saves");
 mkdirSync(data, { recursive: true });
+const database = new DatabaseSync(path.join(data,"leaderboard.sqlite"));
+database.exec("CREATE TABLE IF NOT EXISTS schema_versions (name TEXT PRIMARY KEY)");
+for (const name of readdirSync("drizzle").filter(f=>f.endsWith(".sql")).sort()) {
+  if(database.prepare("SELECT name FROM schema_versions WHERE name=?").get(name)) continue;
+  database.exec("BEGIN");
+  try {
+    database.exec(readFileSync(path.join("drizzle",name),"utf8"));
+    database.prepare("INSERT INTO schema_versions VALUES (?)").run(name);
+    database.exec("COMMIT");
+  } catch (error) { database.exec("ROLLBACK"); throw error; }
+}
+const db={prepare(sql){
+  const query=database.prepare(sql);
+  return {bind(...args){return {all:()=>({results:query.all(...args)}),run:()=>query.run(...args)};}};
+}};
 const types = {
   ".html": "text/html",
   ".js": "text/javascript",
@@ -34,6 +52,13 @@ http
     try {
       const url = new URL(req.url, "http://localhost"),
         match = url.pathname.match(/^\/api\/saves\/([123])$/);
+      if (url.pathname === "/api/ladder") {
+        const request=new Request(url,{method:req.method,headers:req.headers,
+          ...(["GET","HEAD"].includes(req.method)?{}:{body:req,duplex:"half"})});
+        const response=await leaderboard(request,db);
+        res.writeHead(response.status,Object.fromEntries(response.headers));
+        return res.end(await response.text());
+      }
       if (match) {
         const key = req.headers.authorization?.match(
           /^Bearer ([0-9a-f]{48})$/,
@@ -68,6 +93,8 @@ http
         renameSync(temp, file);
         return json(200, record);
       }
+      if (!["/","/index.html","/sw.js","/manifest.webmanifest"].includes(url.pathname) &&
+          !/^\/assets\/[\w.-]+$/.test(url.pathname)) return json(404,{});
       const file = path.resolve(
         root,
         "." +

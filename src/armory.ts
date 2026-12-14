@@ -15,10 +15,9 @@ export interface Power {
   amount: number;
   detail: string;
 }
-const schools: [PowerEffect, string, string[]][] = [
+const schools: [PowerEffect, string[]][] = [
   [
     "burn",
-    "turns of burning",
     [
       "Ember lance",
       "Cinder comet",
@@ -34,7 +33,6 @@ const schools: [PowerEffect, string, string[]][] = [
   ],
   [
     "guard",
-    "damage blocked",
     [
       "Frost bind",
       "Iron skin",
@@ -50,7 +48,6 @@ const schools: [PowerEffect, string, string[]][] = [
   ],
   [
     "summon",
-    "turns of companion damage",
     [
       "Spirit wolf",
       "Paper crane",
@@ -66,7 +63,6 @@ const schools: [PowerEffect, string, string[]][] = [
   ],
   [
     "burst",
-    "bonus damage",
     [
       "Thunderclap",
       "Gravity shear",
@@ -82,7 +78,6 @@ const schools: [PowerEffect, string, string[]][] = [
   ],
   [
     "heal",
-    "health restored",
     [
       "Life siphon",
       "Lotus touch",
@@ -98,7 +93,6 @@ const schools: [PowerEffect, string, string[]][] = [
   ],
   [
     "mana",
-    "mana restored",
     [
       "Moonwell",
       "Dream harvest",
@@ -114,7 +108,6 @@ const schools: [PowerEffect, string, string[]][] = [
   ],
   [
     "stamina",
-    "stamina restored",
     [
       "Second wind",
       "Lightning step",
@@ -130,7 +123,6 @@ const schools: [PowerEffect, string, string[]][] = [
   ],
   [
     "sunder",
-    "bonus damage against guardians",
     [
       "Titan breaker",
       "Fault reader",
@@ -146,7 +138,6 @@ const schools: [PowerEffect, string, string[]][] = [
   ],
   [
     "drain",
-    "damage and healing on low health",
     [
       "Sanguine thread",
       "Ghost hunger",
@@ -162,7 +153,6 @@ const schools: [PowerEffect, string, string[]][] = [
   ],
   [
     "ward",
-    "guard and stamina restored",
     [
       "Anchor stance",
       "Bastion step",
@@ -177,7 +167,19 @@ const schools: [PowerEffect, string, string[]][] = [
     ],
   ],
 ];
-export const powerList: Power[] = schools.flatMap(([effect, unit, names]) =>
+const describeEffect: Record<PowerEffect,(amount:number)=>string> = {
+  burn: n => "Burns the foe for 2 base magic damage per turn for " + n + " turns.",
+  guard: n => "Blocks up to " + n + " incoming damage this turn.",
+  summon: n => "Summons a companion that deals 3 base magic damage per turn for " + n + " turns.",
+  burst: n => "Adds " + n + " bonus damage to this attack.",
+  heal: n => "Restores up to " + n + " health before the enemy responds.",
+  mana: n => "Restores up to " + n + " mana after paying the cast cost, up to your mana cap of 12.",
+  stamina: n => "Restores up to " + n + " stamina, up to your cap of 10.",
+  sunder: n => "Adds " + n + " damage against bosses and guardians.",
+  drain: n => "At half health or less, adds " + n + " damage and restores up to " + n + " health.",
+  ward: n => "Blocks up to " + n + " incoming damage this turn and restores up to " + n + " stamina.",
+};
+export const powerList: Power[] = schools.flatMap(([effect, names]) =>
   names.map((name, i) => {
     const amount =
       name === "Iron skin"
@@ -191,7 +193,7 @@ export const powerList: Power[] = schools.flatMap(([effect, unit, names]) =>
               : ["burn", "summon"].includes(effect)
                 ? 3 + (i % 2)
                 : 3 + (i % 4);
-    return { name, effect, amount, detail: amount + " " + unit + "." };
+    return { name, effect, amount, detail: "Deals magic damage in combat. " + describeEffect[effect](amount) };
   }),
 );
 export const powerByName = new Map(powerList.map((p) => [p.name, p]));

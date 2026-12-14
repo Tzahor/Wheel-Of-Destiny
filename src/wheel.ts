@@ -26,7 +26,8 @@ export function spans(items: Outcome[]) {
 }
 export function select(items: Outcome[], random = Math.random) {
   const angle = random() * 360;
-  return spans(items).find((s) => angle < s.end) ?? spans(items).at(-1)!;
+  const wedges = spans(items);
+  return wedges.find((s) => angle < s.end) ?? wedges.at(-1)!;
 }
 export function landing(start: number, end: number) {
   return (360 - (start + end) / 2) % 360;

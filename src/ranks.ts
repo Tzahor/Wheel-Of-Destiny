@@ -101,6 +101,7 @@ const ranks: Record<string, string[]> = {
     "Void Fist",
     "Limitless Fist",
   ],
+  "Weapon mastery": ["Novice Grip", "Apprentice", "Armsman", "Practiced Hand", "Weapon Adept", "Veteran", "Expert", "Arms Instructor", "Master at Arms", "Grandmaster", "Living Arsenal", "Mythic Wielder", "Star Champion", "Cosmic Duelist", "Peerless Master"],
   "Power strength": [
     "Faint Spark",
     "Flicker",
@@ -148,4 +149,13 @@ export function displayRank(stage: string, value: string) {
 export function rankedOdds(shape: number[]) {
   const total = shape.reduce((a, b) => a + b, 0);
   return shape.map((n) => 2 + ((100 - 2 * shape.length) * n) / total);
+}
+
+export function rankTier(rank: number) {
+  if (rank >= 15) return "Mythic";
+  if (rank >= 13) return "Legendary";
+  if (rank >= 10) return "Epic";
+  if (rank >= 7) return "Rare";
+  if (rank >= 4) return "Uncommon";
+  return "Common";
 }

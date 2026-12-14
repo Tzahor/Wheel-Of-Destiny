@@ -24,7 +24,7 @@ export const paths: Outcome[] = [
     icon: "camp",
     color: colors[0],
     rarity: "Common",
-    detail: "Meet a traveler on the old road.",
+    detail: "A pilgrim offers a contract. You can also guide them for reputation or buy a potion.",
   },
   {
     name: "Discovery",
@@ -32,7 +32,7 @@ export const paths: Outcome[] = [
     icon: "compass",
     color: colors[1],
     rarity: "Uncommon",
-    detail: "Search a forgotten landmark.",
+    detail: "Search the vault with a D20 check, chart the ruins for XP, or enter a dungeon.",
   },
   {
     name: "Treasure",
@@ -40,7 +40,7 @@ export const paths: Outcome[] = [
     icon: "chest",
     color: colors[2],
     rarity: "Rare",
-    detail: "Unseal a relic from the March.",
+    detail: "Spin the Treasure Wheel for a relic. Once you own them all, collect a royal purse instead.",
   },
   {
     name: "Battle",
@@ -48,7 +48,7 @@ export const paths: Outcome[] = [
     icon: "swords",
     color: colors[3],
     rarity: "Common",
-    detail: "Face a foe and earn experience.",
+    detail: "Spin for an opponent. Win the fight to earn gold, XP, a moon shard and a prize roll.",
   },
   {
     name: "Sanctuary",
@@ -56,7 +56,7 @@ export const paths: Outcome[] = [
     icon: "leaf",
     color: colors[4],
     rarity: "Uncommon",
-    detail: "Recover health or gather supplies.",
+    detail: "Rest to recover health and mana, gather a potion, or pray for a blessing.",
   },
   {
     name: "Omen",
@@ -64,8 +64,12 @@ export const paths: Outcome[] = [
     icon: "star",
     color: colors[5],
     rarity: "Epic",
-    detail: "Accept a blessing or defy the stars.",
+    detail: "Gain luck, risk a D100 roll for gold, or accept a curse for moon shards.",
   },
+  { name: "Evolve", weight: 4, icon: "star", color: "#68527e", rarity: "Epic",
+    detail: "Evolve once into a form of your race. Rarer forms grant larger permanent bonuses." },
+  { name: "Train", weight: 12, icon: "spark", color: "#54694a", rarity: "Uncommon",
+    detail: "Practice one attribute. Your current rank is the lowest possible result." },
 ];
 export const regions = [
   {

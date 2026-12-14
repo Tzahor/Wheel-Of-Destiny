@@ -1,3 +1,4 @@
+import { championPortrait } from "./champion.ts";
 import type { State } from "./engine.ts";
 import { attributes } from "./attributes.ts";
 import { powers } from "./origin.ts";
@@ -36,4 +37,20 @@ export function register(s: State, store: Storage = localStorage) {
   const list = rankings(store).filter((e) => e.characterId !== s.characterId);
   list.push(validate(s));
   store.setItem(key, JSON.stringify(list));
+}
+
+export interface PublicCharacter {name:string; race:string; level:number; wins:number; score:number; portrait?:string}
+export async function publishCharacter(s:State) {
+  if (s.phase === "creation") throw Error("Finish character creation before induction.");
+  const row: PublicCharacter = {name:s.name,race:s.rolls[0] || s.traits[0],level:s.level,wins:s.wins,score:score(s)};
+  if(s.campaignWon) row.portrait=await championPortrait(s);
+  const response = await fetch("./api/ladder",{method:"PUT",headers:{
+    Authorization:"Bearer "+s.characterId,"Content-Type":"application/json"
+  },body:JSON.stringify(row)});
+  if (!response.ok || !(await response.json()).published) throw Error("Global induction did not complete.");
+}
+export async function globalRankings(page:number):Promise<{entries:PublicCharacter[];more:boolean}> {
+  const response=await fetch("./api/ladder?page="+page,{cache:"no-store"});
+  if (!response.ok) throw Error("Leaderboard unavailable.");
+  return response.json();
 }

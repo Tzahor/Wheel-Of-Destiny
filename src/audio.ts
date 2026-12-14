@@ -7,10 +7,14 @@ export const prefs = {
   duration: 2.4,
 };
 try {
-  Object.assign(
-    prefs,
-    JSON.parse(localStorage.getItem("fate-settings") || "{}"),
-  );
+  const saved = JSON.parse(localStorage.getItem("fate-settings") || "{}");
+  for (const key of ["music", "sfx", "ui", "duration"] as const) {
+    const value = saved?.[key];
+    if (typeof value === "number" && Number.isFinite(value))
+      prefs[key] = Math.max(key === "duration" ? 0.3 : 0, Math.min(key === "duration" ? 5 : 1, value));
+  }
+  for (const key of ["mute", "reduced"] as const)
+    if (typeof saved?.[key] === "boolean") prefs[key] = saved[key];
 } catch {
   /* Restore defaults after a damaged preference file. */
 }

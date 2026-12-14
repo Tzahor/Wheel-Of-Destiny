@@ -1,3 +1,9 @@
+import { affinityText, enemyDamage, roadEnemies } from "./enemies.ts";
+import { enemyAttackBonus, scaledEnemyHealth, type Difficulty } from "./difficulty.ts";
+import { canEvolve, characterEvolutionWheel } from "./evolution.ts";
+import { activities, rankOf, activityWheel, beginPrizes, companionApplies, resolveActivity, type Prize } from "./adventure.ts";
+import { weaknessEffect } from "./weakness.ts";
+import { rankNames } from "./ranks.ts";
 import { powerByName } from "./armory.ts";
 import {
   originWheel,
@@ -8,9 +14,11 @@ import {
   favor,
   powers,
   racialBonus,
+  stageTitle,
 } from "./origin.ts";
-import { receive, affix } from "./inventory.ts";
+import { receive, affix, relicDescription } from "./inventory.ts";
 import {
+  threadIntro,
   threadWheel,
   startThread,
   finishThread,
@@ -29,6 +37,7 @@ import {
 } from "./content.ts";
 import { die,withMinimumOdds } from "./wheel.ts";
 export type Phase =
+  | "activity"
   | "road"
   | "creation"
   | "loot"
@@ -39,6 +48,18 @@ export type Phase =
   | "ending"
   | "dead";
 export interface State {
+  activity: "" | typeof activities[number];
+  training: string;
+  resume: Phase;
+  prizes: Prize[];
+  friendRolls: number;
+  weaknessCleared: boolean;
+  reserveWeapons: {name:string; mastery:number}[];
+  pendingWeapon: string;
+  weaponMastery: number;
+  lastRank: number;
+  lastStage: string;
+  legacyRanks: string[];
   version: 1;
   characterId: string;
   origin: boolean;
@@ -62,6 +83,12 @@ export interface State {
   region: number;
   steps: number;
   spins: number;
+  adventureSpins: number;
+  lastAdventure: string;
+  campaignWon: boolean;
+  rematchGoal: number;
+  rematchFights: number;
+  difficulty: Difficulty;
   wins: number;
   bossesDefeated: number;
   prestige: number;
@@ -73,6 +100,9 @@ export interface State {
   upgrades: number;
   event: string;
   foe: string;
+  hasExchange: boolean;
+  lastDealt: number;
+  lastTaken: number;
   enemyHp: number;
   enemyMax: number;
   turn: number;
@@ -92,8 +122,10 @@ export interface State {
   enchanted: boolean;
   visited: string[];
 }
-export function fresh(name = "Alden", creation = true, prestige = 0): State {
+export function fresh(name = "Alden", creation = true, prestige = 0, difficulty: Difficulty = "Hard"): State {
   return {
+    activity: "", training: "", resume: "road", prizes: [], friendRolls: 0,
+    weaknessCleared: false, reserveWeapons: [], pendingWeapon:"", weaponMastery: 0, lastRank: 0, lastStage: "", legacyRanks: ["1","1","1","1","1"],
     version: 1,
     characterId: Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
       n.toString(16).padStart(2, "0"),
@@ -134,7 +166,7 @@ export function fresh(name = "Alden", creation = true, prestige = 0): State {
     stamina: 10,
     region: 0,
     steps: 0,
-    spins: 0,
+    spins: 0, adventureSpins: 0, lastAdventure: "", campaignWon: false, rematchGoal:0, rematchFights:0, difficulty,
     wins: 0,
     bossesDefeated: 0,
     prestige,
@@ -146,6 +178,7 @@ export function fresh(name = "Alden", creation = true, prestige = 0): State {
     upgrades: 0,
     event: "",
     foe: "",
+    hasExchange: false, lastDealt: 0, lastTaken: 0,
     enemyHp: 0,
     enemyMax: 0,
     turn: 0,
@@ -195,8 +228,16 @@ export const gear = (s: State) =>
       1 +
       (affix(s) === "Keen" ? 2 : affix(s) === "Bloodbound" ? 4 : 0)
     : 0;
+export function damageBonus(s: State) {
+  return gear(s) + s.upgrades + (s.enchanted ? 3 : 0);
+}
 export function wheel(s: State): Outcome[] {
-  if (s.phase === "thread") return threadWheel(s.event);
+  const assisted = companionApplies(s);
+  if (s.phase === "activity") {
+    const choices = activityWheel(s);
+    return assisted ? withMinimumOdds(choices.map(o => ({...o, weight:o.weight * (1 + 0.015 * Number(o.name))}))) : choices;
+  }
+  if (s.phase === "thread") return s.event === "Evolution" ? characterEvolutionWheel(s) : threadWheel(s.event);
   if (s.phase === "creation") {
     if (s.origin) return originWheel(s.rolls);
     const [label, ...base] = stages[s.stage];
@@ -221,13 +262,18 @@ export function wheel(s: State): Outcome[] {
         (label === "Class" && o.name === affinity[ancestry] ? 1.6 : 1),
     }));
   }
+  if ((s.phase === "road" || s.phase === "enemy") && rematchReady(s))
+    return [{name:"Final Boss",weight:1,icon:"swords",color:"#96482e",rarity:"Legendary",
+      detail:"The Sovereign of Ash has returned. Spin to begin the rematch."}];
   if (s.phase === "enemy")
     return options(
       s.steps >= 4
         ? [region(s).boss]
-        : [region(s).enemy, "Ash Marauder", "Wandering Wraith"],
+        : roadEnemies(region(s).enemy),
       "swords",
-    );
+    ).map(o => ({...o,detail: isBoss(o.name) ? "Face a guardian in combat. Victory earns a guardian prize roll." : affinityText(o.name) + " Victory earns a battle prize roll."}));
+  const fate = destiny(s.rolls);
+  const fortune = attributes(s).luck + gear(s);
   if (s.phase === "loot") {
     const weights = [50, 25, 15, 7, 2.5, 0.45, 0.05];
     const list = relics
@@ -235,22 +281,26 @@ export function wheel(s: State): Outcome[] {
         ...options([n], "chest")[0],
         color: paths[i % 6].color,
         rarity: tiers[i],
+        detail: relicDescription(n),
         weight:
           weights[i] *
-          favor(destiny(s.rolls), i / 3 - 1) *
-          (1 + (i * (attributes(s).luck + s.level + gear(s))) / 25),
+          favor(fate, i / 3 - 1) * (assisted ? 1 + i * 0.08 : 1) *
+          (1 + (i * (fortune + s.level)) / 25),
       }))
       .filter((x) => !s.bag.includes(x.name));
-    return list.length ? withMinimumOdds(list) : options(["Royal purse"], "chest");
+    return list.length ? withMinimumOdds(list) : [{...options(["Royal purse"], "chest")[0], detail:"Collect 30 gold. You already own every relic."}];
   }
+  const finalAvailable = s.bossesDefeated >= 5 && !s.campaignWon;
   const road = withMinimumOdds(paths.map((p, i) => ({
     ...p,
     weight:
-      favor(destiny(s.rolls), i === 3 ? -1 : [1, 2, 4].includes(i) ? 1 : 0) *
+      (p.name === s.lastAdventure ? 0.5 : 1) *
+      (assisted && ["Treasure","Train","Sanctuary"].includes(p.name) ? 1.18 : 1) *
+      favor(fate, i === 3 ? -1 : [1, 2, 4].includes(i) ? 1 : 0) *
       (p.weight +
         ([1, 2, 5].includes(i)
           ? s.spins
-            ? attributes(s).luck + gear(s)
+            ? fortune
             : 0
           : 0) +
         (i === 3
@@ -265,17 +315,32 @@ export function wheel(s: State): Outcome[] {
         (i === 5 && s.weather === "Falling stars" ? 10 : 0) -
         (i === 4 && s.weather === "Long winter" ? 5 : 0) +
         (i === 3 ? s.curse : 0)),
-  })),s.bossesDefeated>=5?2.5:2);
-  if (s.bossesDefeated >= 5)
+  })).filter(p => p.name !== "Evolve" || canEvolve(s)),finalAvailable ? 2.5 : 2);
+  if (finalAvailable)
     road.push({
       name: "Final Boss",
       icon: "swords",
       color: "#96482e",
       rarity: "Legendary",
       detail: "Face the Sovereign of Ash to win the campaign.",
-      weight: road.reduce((sum, p) => sum + p.weight, 0) / 4,
+      weight: road.reduce((sum, p) => sum + p.weight, 0) / (s.lastAdventure === "Final Boss" ? 8 : 4),
     });
   return road;
+}
+export function rematchReady(s: State) {
+  return s.campaignWon && s.rematchGoal > 0 && s.rematchFights >= s.rematchGoal;
+}
+function countRematchFight(s: State) {
+  if (s.rematchGoal && s.foe !== finalBoss) s.rematchFights = Math.min(s.rematchGoal,s.rematchFights + 1);
+}
+export function continueJourney(s: State) {
+  if (s.phase !== "ending") throw Error("Finish the campaign first.");
+  s.campaignWon = true;
+  s.rematchGoal = s.rematchGoal ? Math.min(20,s.rematchGoal+5) : 10;
+  s.rematchFights = 0;
+  s.phase = "road";
+  s.steps = 0;
+  log(s,"The beacon burns. Your journey continues.");
 }
 function advance(s: State) {
   s.steps++;
@@ -284,20 +349,57 @@ function advance(s: State) {
   s.event = "";
   s.mana = Math.min(12, s.mana + 2);
   xp(s, 5);
-  s.phase = s.steps >= 4 && s.bossesDefeated < 5 ? "enemy" : "road";
+  s.phase = s.steps >= 4 && (s.bossesDefeated < 5 || s.campaignWon) ? "enemy" : "road";
 }
 export function resolve(s: State, name: string, random = Math.random) {
-  if (
-    !["creation", "road", "enemy", "loot", "thread"].includes(s.phase) ||
-    !wheel(s).some((x) => x.name === name)
-  )
+  if (!["creation", "road", "enemy", "loot", "thread", "activity"].includes(s.phase))
     throw Error("Outcome unavailable");
+  const outcome = wheel(s).find(item => item.name === name);
+  if (!outcome) throw Error("Outcome unavailable");
+  const {phase, activity, event, quest, training} = s;
+  const rewardWeapon = s.pendingWeapon || s.traits[7];
+  const oldRank = activity === "Practice" ? rankOf(s,training) : 0;
+  applySpin(s, outcome, random);
+  if (phase === "creation") return powerByName.has(name) && /^Power \d+$/.test(steps(s.rolls)[s.rolls.length-1]) ? outcome.detail : undefined;
+  let detail = outcome.detail;
+  if (phase === "loot") {
+    detail = name === "Royal purse" ? "You collected 30 gold." : relicDescription(name,s) + " You also earned 1 moon shard.";
+    if (quest && !s.quest) detail += " Relic survey completed. You earned 16 gold, 2 additional shards and a survey prize roll.";
+  } else if (phase === "thread" && event === "Dungeon" && name === "Flooded gallery") {
+    detail = s.log[0];
+  } else if (phase === "thread" && event === "Magic") {
+    detail = "Learned " + name + ". " + (powerByName.get(name)?.detail || detail);
+  } else if (phase === "thread" && event === "Curse") {
+    detail += " Battle is also more likely while the curse lasts.";
+  } else if (s.phase === "fight") {
+    detail = s.foe + " enters combat with " + s.enemyHp + " health. " + detail;
+  } else if (activity === "Training") {
+    detail += ". Spin again to train this attribute. Lower ranks are locked.";
+  } else if (activity === "Practice") {
+    detail = stageTitle(training,s.rolls) + (Number(name) === oldRank ? " held at rank " + name : " improved from rank " + oldRank + " to " + name) + " / 15. Return to the adventure wheel.";
+  } else if (activity === "Armory") {
+    detail = "Found " + name + " (" + detail + "). Roll its mastery to compare Attack.";
+  } else if (activity === "Weapon mastery") {
+    detail = rewardWeapon === s.traits[7] ? rewardWeapon + " is equipped with mastery " + s.weaponMastery + "/15." : rewardWeapon + " is in your inventory. Its Attack did not exceed your equipped weapon’s Attack.";
+  }
+  log(s,s.last + ". " + detail);
+  return detail;
+}
+function applySpin(s: State, outcome: Outcome, random: () => number) {
+  const name = outcome.name;
   s.spins++;
-  s.last =
-    (s.phase === "creation" && s.origin
-      ? originWheel(s.rolls).find((o) => o.name === name)?.label
-      : undefined) || name;
-  log(s, "The wheel reveals " + s.last + ".");
+  if (s.phase === "road") {
+    s.adventureSpins++;
+    s.lastAdventure = name;
+  }
+  const rating = s.phase === "creation" && s.origin ? steps(s.rolls)[s.rolls.length] :
+    s.activity === "Practice" ? s.training : s.activity === "Weapon mastery" ? "Weapon mastery" : "";
+  s.lastRank = rankNames(rating) ? Number(name) : 0;
+  s.lastStage = s.lastRank || rating === "Weakness" ? rating : "";
+  s.last = outcome.label || name;
+  if (companionApplies(s)) s.friendRolls--;
+  if (s.phase === "creation") log(s, "The wheel reveals " + s.last + ".");
+  if (s.phase === "activity") return resolveActivity(s, name);
   if (s.phase === "thread") {
     if (finishThread(s, name, random) === "advance") advance(s);
     return;
@@ -305,9 +407,11 @@ export function resolve(s: State, name: string, random = Math.random) {
   if (s.phase === "creation") {
     if (s.origin) {
       s.rolls.push(name);
-      if (s.rolls.length === 1) log(s, name + " � " + racialBonus(name));
+      if (s.rolls.length === 1) log(s, name + " · " + racialBonus(name));
       if (s.rolls.length === steps(s.rolls).length) {
         const r = record(s.rolls);
+        if (weaknessEffect(r.Weakness) === "Mana") s.mana = Math.max(0,s.mana-1);
+        s.weaponMastery = Number(r["Weapon mastery"] || 0);
         const chosen = powers(s.rolls);
         s.traits = [
           r.Race,
@@ -361,20 +465,24 @@ export function resolve(s: State, name: string, random = Math.random) {
       s.shards++;
     }
     advance(s);
+    beginPrizes(s);
     return;
   }
   if (s.phase === "enemy" || name === "Final Boss") {
+    s.hasExchange = false;
     s.phase = "fight";
     s.foe = name === "Final Boss" ? finalBoss : name;
-    s.enemyMax = s.enemyHp =
+    s.enemyMax = s.enemyHp = scaledEnemyHealth(s,
       (s.foe === finalBoss ? 65 : isBoss(s.foe) ? 20 : 10) +
       s.region * 5 +
-      s.prestige * 3;
+      s.prestige * 3);
     s.turn = s.cooldown = s.burn = s.summon = 0;
     if (!s.visited.includes(s.foe)) s.visited.push(s.foe);
     return;
   }
   s.event = name;
+  if (name === "Evolve") { startThread(s,"Evolution"); return; }
+  if (name === "Train") { s.phase = "activity"; s.activity = "Training"; return; }
   if (name === "Battle") s.phase = "enemy";
   else if (name === "Treasure") s.phase = "loot";
   else s.phase = "choice";
@@ -414,30 +522,40 @@ export function choices(s: State): [string, string][] {
       ];
   }
 }
+export interface AdventureNotice { title: string; detail: string; brief?: boolean }
+function notice(s: State,title: string,detail: string, brief = false): AdventureNotice {
+  log(s,title + ". " + detail);
+  return {title,detail,brief};
+}
 export function choose(s: State, id: string, random = Math.random) {
   if (s.phase !== "choice" || !choices(s).some((x) => x[0] === id))
     throw Error("Choice unavailable");
-  let msg = "";
+  const contract = s.quest;
+  let result: AdventureNotice;
   switch (id) {
     case "contract":
       startThread(s, "Quest");
-      return;
+      return notice(s,"Quest Wheel",threadIntro("Quest"),true);
     case "dungeon":
       startThread(s, "Dungeon");
-      return;
+      return notice(s,"Dungeon Wheel",threadIntro("Dungeon"),true);
     case "prayer":
       startThread(s, "Blessing");
-      return;
+      return notice(s,"Blessing Wheel",threadIntro("Blessing"),true);
     case "curse":
       startThread(s, "Curse");
-      return;
-    case "trade":
-      if (s.gold < (s.weather === "Golden caravan" ? 3 : 6))
-        throw Error("You need 6 gold.");
-      s.gold -= s.weather === "Golden caravan" ? 3 : 6;
+      return notice(s,"Curse Wheel",threadIntro("Curse"),true);
+    case "trade": {
+      const price = s.weather === "Golden caravan" ? 3 : 6;
+      if (s.gold < price)
+        throw Error("You need " + price + " gold.");
+      s.gold -= price;
       s.potions++;
+      result = {title:"Potion purchased", detail:"Spent " + price + " gold. You now carry " + s.potions + " healing potions.", brief:true};
       break;
+    }
     case "aid":
+      result = {title:"Pilgrim guided",detail:"Gained 1 reputation and " + (6 + Math.floor((attributes(s).charisma - 10) / 2)) + " XP for guiding the pilgrim.",brief:true};
       s.rep++;
       questCheck(s, "Pilgrim escort");
       xp(s, 6 + Math.floor((attributes(s).charisma - 10) / 2));
@@ -449,43 +567,50 @@ export function choose(s: State, id: string, random = Math.random) {
         s.route === "Bold" ? -1 : s.route === "Cautious" ? 1 : 0,
         random,
       );
-      msg = r.text;
+      const check = r.text + " against 10. ";
       if (r.total >= 10) {
         s.phase = "loot";
-        log(s, msg + " · The vault opens.");
-        return;
+        return notice(s,"Vault opened",check + "Spin the Treasure Wheel to claim what is inside.");
       }
+      result = {title:"Failed to open vault",detail:check + "The trap costs you " + Math.min(3,s.hp-1) + " health."};
       s.hp = Math.max(1, s.hp - 3);
       break;
     }
     case "map":
+      result = {title:"Ruins mapped",detail:"Charting the ruins earned you 8 XP.",brief:true};
       xp(s, 8);
       break;
     case "rest":
+      result = {title:"Rest complete",detail:"Recovered " + Math.min(12,s.maxHp-s.hp) + " health and " + (12-s.mana) + " mana at the sanctuary.",brief:true};
       s.hp = Math.min(s.maxHp, s.hp + 12);
       s.mana = 12;
       break;
     case "brew":
       s.potions++;
+      result = {title:"Healing potion brewed",detail:"Added 1 healing potion. You now carry " + s.potions + ".",brief:true};
       break;
     case "bless":
       s.luck++;
+      result = {title:"Star followed",detail:"Gained 1 permanent luck, improving vault checks and treasure odds.",brief:true};
       break;
     case "risk": {
       const r = die(100, s.luck, 0, random);
-      msg = r.text;
-      if (r.total >= 45) s.gold += 18;
+      const won = r.total >= 45;
+      result = {title:won ? "Fate challenge won" : "Fate challenge lost",detail:r.text + " against 45. " + (won ? "You earned 18 gold." : "You lost " + Math.min(4,s.hp-1) + " health.")};
+      if (won) s.gold += 18;
       else s.hp = Math.max(1, s.hp - 4);
       break;
     }
+    default: throw Error("Choice unavailable");
   }
-  log(s, choices(s).find((x) => x[0] === id)![1] + (msg ? " · " + msg : ""));
   advance(s);
+  beginPrizes(s);
+  if (contract && !s.quest) return notice(s,"Contract fulfilled",result.detail + " " + contract + " earned you 16 gold, 2 moon shards and a quest prize roll.");
+  return notice(s,result.title,result.detail,result.brief);
 }
 export function powerCost(s: State, control = 0) {
   return (
-    3 +
-    (s.rolls.includes("Arcane drain") ? 1 : 0) -
+    3 -
     (control >= 12 ? 2 : control >= 4 ? 1 : 0)
   );
 }
@@ -510,7 +635,7 @@ export function fight(s: State, action: string, random = Math.random) {
     );
     const dmg = die(
       magic ? 10 : 6,
-      bonus + gear(s) + s.upgrades + (s.enchanted ? 3 : 0),
+      bonus + damageBonus(s),
       0,
       random,
     );
@@ -521,6 +646,7 @@ export function fight(s: State, action: string, random = Math.random) {
           ? dmg.total *
             (hit.raw > 20 - stats.critical ? stats.criticalDamage : 1)
           : 1;
+    damage = enemyDamage(s.foe,magic ? "magic" : "physical",damage);
     report =
       hit.text +
       " to hit · " +
@@ -588,8 +714,8 @@ export function fight(s: State, action: string, random = Math.random) {
       0,
       random,
     );
-    damage = roll.total;
-    report = ability + " · " + roll.text;
+    damage = enemyDamage(s.foe,"magic",roll.total);
+    report = ability + " · " + roll.text + " damage roll · " + damage + " dealt. Spent " + cost + " mana. " + gift.detail;
   } else if (action === "dodge") {
     if (s.stamina < 3) throw Error("Dodging needs 3 stamina.");
     s.stamina -= 3;
@@ -598,40 +724,53 @@ export function fight(s: State, action: string, random = Math.random) {
     report =
       "Dodge check " + roll.text + (guard === 30 ? " succeeds" : " falters");
   } else if (action === "guard") {
+    report = "Guard raised by 8 for this turn. Recovered " + Math.min(4,12-s.mana) + " mana and " + Math.min(3,10-s.stamina) + " stamina";
     guard = 8;
     s.stamina = Math.min(10, s.stamina + 3);
     s.mana = Math.min(12, s.mana + 4);
-    report = "Guard raised. Recovered 4 mana";
   } else if (action === "potion") {
     if (!s.potions) throw Error("No potions remain.");
+    report = "Healing potion restored " + Math.min(14,s.maxHp-s.hp) + " health";
     s.potions--;
     s.hp = Math.min(s.maxHp, s.hp + 14);
-    report = "Potion restores up to 14 health";
   } else throw Error("Unknown action");
   if (s.burn) {
-    damage += 2;
+    const burn = enemyDamage(s.foe,"magic",2);
+    report += " · Burn deals " + burn + " damage";
+    damage += burn;
     s.burn--;
   }
   if (s.summon) {
-    damage += 3;
+    const summon = enemyDamage(s.foe,"magic",3);
+    report += " · Summon deals " + summon + " damage";
+    damage += summon;
     s.summon--;
   }
-  s.enemyHp = Math.max(0, s.enemyHp - damage);
+  s.hasExchange = true;
+  s.lastDealt = Math.min(s.enemyHp,damage);
+  s.lastTaken = 0;
+  s.enemyHp -= s.lastDealt;
   log(s, report + ".");
   if (!s.enemyHp) {
+    countRematchFight(s);
     s.wins++;
     s.shards++;
+    s.prizes.push(isBoss(s.foe) ? "Guardian" : "Battle");
     questCheck(s, "Hound bounty");
-    s.gold += 8 + s.region * 3 + (s.route === "Bold" ? 4 : 0);
+    const gold = 8 + s.region * 3 + (s.route === "Bold" ? 4 : 0);
+    s.gold += gold;
+    const reward = "Battle rewards: " + gold + " gold, 1 moon shard and 14 XP. " + (s.prizes.includes("Hound bounty") ? "Bounty complete: 16 extra gold, 2 shards and a second prize roll." : "Your prize wheel is ready.");
     xp(s, 14);
     if (s.foe === finalBoss) {
+      s.campaignWon = true;
       s.phase = "ending";
       log(s, "The Sovereign of Ash falls. The beacon burns again.");
-      return;
+      beginPrizes(s);
+      return notice(s,"You defeated " + s.foe,"The campaign is won! " + reward);
     }
     if (isBoss(s.foe)) {
       s.bossesDefeated++;
-      if (s.bossesDefeated === 5) {
+      if (s.bossesDefeated === 5 && !s.campaignWon) {
         s.phase = "road";
         s.steps = 0;
         s.hp = s.maxHp;
@@ -640,7 +779,8 @@ export function fight(s: State, action: string, random = Math.random) {
           s,
           "Five bosses defeated. Final Boss is now on the adventure wheel.",
         );
-        return;
+        beginPrizes(s);
+        return notice(s,"You defeated " + s.foe,"Five guardians have fallen. The Final Boss is unlocked. " + reward);
       }
     }
     if (s.foe === region(s).boss) {
@@ -651,28 +791,31 @@ export function fight(s: State, action: string, random = Math.random) {
       s.mana = 12;
       startThread(s, "World Event");
     } else advance(s);
-    return;
+    beginPrizes(s);
+    return notice(s,"You defeated " + s.foe,reward);
   }
-  const attack = die(heavy ? 8 : 4, s.region + (heavy ? 3 : 1), 0, random);
+  const attack = die(heavy ? 8 : 4, enemyAttackBonus(s,heavy), 0, random);
   const incoming = Math.max(
     0,
     attack.total - guard - stats.armor - (heavy ? stats.resistance : 0),
   );
-  s.hp = Math.max(0, s.hp - incoming);
+  s.lastTaken = Math.min(s.hp,incoming);
+  s.hp -= s.lastTaken;
   s.turn++;
   s.cooldown = Math.max(0, s.cooldown - 1);
   log(s, s.foe + " rolls " + attack.text + " · " + incoming + " damage.");
   if (!s.hp) {
+    countRematchFight(s);
     if (s.permadeath) {
       s.phase = "dead";
-      return;
+      return notice(s,"Defeated by " + s.foe,"Your permadeath journey has ended.");
     }
     s.hp = s.maxHp;
     s.mana = 12;
     s.gold = Math.floor(s.gold / 2);
     s.phase = "road";
     s.steps = Math.min(3, s.steps);
-    log(s, "The lantern keeper revives you for half your gold.");
+    return notice(s,"Revived by the lantern keeper",s.foe + " defeated you. Your health is restored at the cost of half your gold.");
   }
 }
 export function train(s: State, id: string) {

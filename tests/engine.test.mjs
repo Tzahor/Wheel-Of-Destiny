@@ -44,8 +44,8 @@ test("100000 seeded draws match the advertised widths", () => {
     const n = select(paths, rng).item.name;
     counts[n] = (counts[n] || 0) + 1;
   }
-  for (const p of paths)
-    assert.ok(Math.abs(counts[p.name] / 1000 - p.weight) < 0.5);
+  for (const {item, percent} of spans(paths))
+    assert.ok(Math.abs(counts[item.name] / 1000 - percent) < 0.5);
   assert.ok(performance.now() - start < 3000);
 });
 test("all dice include endpoints, modifiers and advantage", () => {
@@ -83,6 +83,12 @@ test("race-first creation branches for every count and equipment path", () => {
       assert.equal(new Set(powers(s.rolls).map((p) => p.name)).size, count);
       assert.equal("Fist mastery" in r, weapon === "No");
       assert.equal("Weapon type" in r, weapon === "Yes");
+      assert.equal("Weapon mastery" in r, weapon === "Yes");
+      assert.equal(s.weaponMastery, weapon === "Yes" ? Number(r["Weapon mastery"]) : 0);
+      if (weapon === "Yes") {
+        const previous = {...s,rolls:s.rolls.slice(0,-1),weaponMastery:7};
+        assert.equal(validate(previous).weaponMastery,7);
+      }
       assert.equal(attributes(s).strength, Number(r.Strength) + 3);
     }
 });
@@ -157,7 +163,7 @@ test("guard, critical failure, magic cost and death", () => {
   assert.equal(doomed.phase, "dead");
 });
 test("five guardian wins unlock the final boss and changes pilgrim reputation", () => {
-  const s = fresh("Alden", false);
+  const s = fresh("Alden", false,0,"Easy");
   for (let chapter = 0; chapter < 5; chapter++) {
     assert.ok(!wheel(s).some((o) => o.name === "Final Boss"));
     for (let i = 0; i < 4; i++) {
@@ -166,6 +172,7 @@ test("five guardian wins unlock the final boss and changes pilgrim reputation", 
     }
     resolve(s, wheel(s)[0].name);
     while (s.phase === "fight") fight(s, "strike", () => 0.99);
+    while (s.phase === "activity") resolve(s,"Claim a purse");
     while (s.phase === "thread") resolve(s, wheel(s)[0].name);
     validate(s);
   }
@@ -181,6 +188,8 @@ test("five guardian wins unlock the final boss and changes pilgrim reputation", 
   assert.equal(attempt.phase, "road");
   assert.ok(wheel(attempt).some((o) => o.name === "Final Boss"));
   while (s.phase === "fight") fight(s, "strike", () => 0.99);
+  assert.equal(s.resume,"ending");
+  resolve(s,"Claim a purse");
   assert.equal(s.phase, "ending");
   assert.equal(s.rep, 20);
   assert.equal(s.wins, 6);
@@ -263,7 +272,7 @@ test("item affixes, requirements, crafting, sale and enchantment", () => {
 test("200 seeded expeditions maintain valid saves and reach their endings", () => {
   for (let run = 1; run <= 200; run++) {
     const rng = generator(run),
-      s = fresh("Alden", false);
+      s = fresh("Alden", false,0,"Easy");
     for (let turn = 0; turn < 700 && s.phase !== "ending"; turn++) {
       if (s.phase === "choice") {
         const menu = {
@@ -327,7 +336,7 @@ test("each bound power uses its own strength, control, mana cost and combat log"
   assert.equal(first.mana, 8);
   assert.equal(second.mana, 9);
   assert.ok(second.cooldown < first.cooldown);
-  assert.equal(first.enemyHp - second.enemyHp, 8);
+  assert.equal(first.enemyHp - second.enemyHp, 6); // The Briar Hound resists magic.
   assert.ok(second.log.some((line) => line.includes("Thunderclap")));
   assert.equal(attributes(s).intelligence, 3);
 });
@@ -414,4 +423,417 @@ test("eight attribute wheels have fifteen distinct named ranks with decreasing o
   const choices = originChoices("Intelligence");
   assert.equal(choices[0].label, "Clueless");
   assert.equal(choices.at(-1).label, "Universal Intellect");
+});
+
+test("weakness odds stay exact at every fate", async () => {
+  const {originChoices,fates} = await import("../src/origin.ts");
+  for (const fate of fates) {
+    const wedges = spans(originChoices("Weakness", ["Dragon",fate.name]));
+    assert.equal(new Set(wedges.map(w => w.item.name)).size,71);
+    assert.ok(wedges.every(w => w.percent === (w.item.name === "None" ? 30 : 1)));
+  }
+});
+test("training preserves the floor through saves, up to maximum rank", () => {
+  const s = fresh();
+  while(s.phase === "creation") resolve(s, wheel(s)[0].name);
+  for (const value of ["7","7","15","15"]) {
+    resolve(s,"Train"); resolve(s,"Strength");
+    validate(s);
+    const old = Number(record(s.rolls).Strength);
+    const choices = spans(wheel(s));
+    assert.equal(Number(choices[0].item.name),old);
+    assert.ok(choices.every((o,i) => !i || choices[i-1].percent > o.percent));
+    assert.throws(() => resolve(s,String(old-1)));
+    resolve(s,value); assert.equal(s.phase,"road"); assert.equal(s.lastRank,Number(value));
+    assert.equal(record(s.rolls).Strength,value); validate(s);
+  }
+});
+test("bounty and fight prizes resume in order; armory grants mastery and friends change odds", () => {
+  let s = fresh("Traveler",false);
+  s.quest = "Hound bounty";
+  resolve(s,"Battle"); resolve(s,wheel(s)[0].name);
+  while(s.phase === "fight") fight(s,"strike",()=>0.99);
+  assert.deepEqual(s.prizes,["Battle","Hound bounty"]);
+  resolve(s,"Raid an armory");
+  const weapon = wheel(s)[0].name;
+  resolve(s,weapon);
+  s = validate(JSON.parse(JSON.stringify(s)));
+  resolve(s,"8");
+  assert.equal(s.weaponMastery,8); assert.equal(s.traits[7],weapon);
+  assert.deepEqual(s.prizes,["Hound bounty"]);
+  resolve(s,"Recruit a friend");
+  assert.equal(s.phase,"road"); assert.equal(s.friendRolls,3);
+  const odds = state => spans(wheel(state)).find(x=>x.item.name === "Treasure").percent;
+  assert.ok(odds(s)>odds({...s,friendRolls:0}));
+  resolve(s,"Train"); assert.equal(s.friendRolls,2);
+  resolve(s,"Weapon mastery"); assert.equal(s.friendRolls,2);
+  resolve(s,"9"); assert.equal(s.friendRolls,1);
+  resolve(s,"Treasure"); assert.equal(s.friendRolls,0);
+  validate(s);
+});
+
+test("race bonuses and weaknesses produce the same values in combat and the reveal", async () => {
+  const {rankAdjustment, rolledStats} = await import("../src/origin.ts");
+  const rolls = ["Dragon","Ordinary fate","0","Heavy wings","15","4","1","5","3"];
+  const r = record(rolls);
+  const speed = rankAdjustment(r,"Speed",1);
+  assert.deepEqual(speed.changes,[
+    {source:"Dragon",amount:1,value:2}, {source:"Heavy wings",amount:-2,value:0}
+  ]);
+  assert.equal(rolledStats(rolls).speed,speed.value);
+  assert.equal(rankAdjustment(r,"Strength",15).value,18);
+  assert.equal(rolledStats(rolls).strength,18);
+  assert.equal(rankAdjustment(r,"Intelligence",4).changes.length,0);
+});
+
+test("adventure feedback explains actual checks, blessings and awarded relic properties", () => {
+  const vault = fresh("Scout",false);
+  resolve(vault,"Discovery");
+  const success = choose(vault,"search",()=>0.99);
+  assert.equal(success.title,"Vault opened");
+  assert.match(success.detail,/against 10/);
+  const crown = resolve(vault,"Ember crown",()=>0);
+  assert.match(crown,/Legendary relic.*5 base damage.*Keen.*2 extra damage.*Equip at level 2/);
+  assert.ok(vault.log[0].includes(crown));
+  const scout = fresh("Scout",false);
+  resolve(scout,"Discovery");
+  const failure = choose(scout,"search",()=>0);
+  assert.equal(failure.title,"Failed to open vault");
+  assert.match(failure.detail,/3 health/);
+  resolve(scout,"Sanctuary"); choose(scout,"prayer");
+  assert.match(resolve(scout,"Lantern grace"),/1 permanent ward.*1 armor/);
+  assert.equal(scout.wards,1);
+});
+
+test("every reachable adventure wheel outcome explains its result in the journal", async () => {
+  const {threadNames} = await import("../src/threads.ts");
+  const {prizeTables, trainable} = await import("../src/adventure.ts");
+  const {regions,relics} = await import("../src/content.ts");
+  const base = fresh("Scout",false);
+  const checkWheel = changes => {
+    const start = {...structuredClone(base), ...changes};
+    for (const entry of wheel(start)) {
+      const run = structuredClone(start);
+      const detail = resolve(run,entry.name,()=>0.5);
+      assert.ok(detail && detail !== entry.name && detail !== entry.label, entry.name);
+      assert.ok(run.log[0].includes(detail),entry.name);
+    }
+  };
+  checkWheel({}); checkWheel({bossesDefeated:5}); checkWheel({phase:"loot"});
+  checkWheel({phase:"loot",bag:[...relics],affixes:relics.map(()=>"Keen")});
+  regions.forEach((_,region) => {
+    for (const steps of [0,4]) checkWheel({phase:"enemy",steps,region});
+  });
+  for (const event of threadNames) checkWheel({phase:"thread",event});
+  for (const source of Object.keys(prizeTables)) checkWheel({phase:"activity",activity:"Prize",prizes:[source]});
+  for (const activity of ["Armory","Weapon mastery"]) checkWheel({phase:"activity",activity,prizes:["Battle"]});
+  for (const equipment of ["Yes","No"]) {
+    const hero = fresh();
+    while(hero.phase === "creation") {
+      const stage = steps(hero.rolls)[hero.rolls.length];
+      resolve(hero,stage === "Power count" ? "4" : stage === "Weapon" ? equipment : wheel(hero)[0].name);
+    }
+    checkWheel({...hero,phase:"activity",activity:"Training"});
+    for (const training of trainable(hero)) checkWheel({...hero,phase:"activity",activity:"Practice",training});
+  }
+});
+test("every encounter, discovery, sanctuary and omen choice returns player-facing feedback", async () => {
+  const {choices} = await import("../src/engine.ts");
+  for (const event of ["Encounter","Discovery","Sanctuary","Omen"]) {
+    const start = {...fresh("Scout",false),phase:"choice",event};
+    for (const [id,label] of choices(start)) for (const rng of [0,0.999]) {
+      const run=structuredClone(start);
+      const result=choose(run,id,()=>rng);
+      assert.ok(result.title && result.detail && result.detail !== label,id);
+      assert.ok(run.log[0].includes(result.detail),id);
+    }
+  }
+});
+
+test("weakness applies to the starting roll and clears when that attribute trains", () => {
+  const s=fresh();
+  for(const v of ["Dragon","Ordinary fate","0","Heavy wings","3","4","6","4","4","No","3"]) resolve(s,v);
+  assert.equal(attributes(s).speed,5);
+  resolve(s,"Train"); resolve(s,"Intelligence"); resolve(s,"7");
+  assert.equal(attributes(s).speed,5);
+  resolve(s,"Train"); resolve(s,"Speed"); resolve(s,"7");
+  assert.equal(attributes(validate(s)).speed,8);
+  resolve(s,"Train"); resolve(s,"Speed"); resolve(s,"9");
+  assert.equal(attributes(s).speed,10);
+});
+test("world conditions return to the road; only landing on Evolve opens the evolution wheel", () => {
+  const s=fresh("Scout",false);
+  s.phase="thread"; s.event="World Event";
+  resolve(s,"Falling stars");
+  assert.equal(s.phase,"road"); assert.equal(s.title,"Wayfarer");
+  assert.throws(()=>resolve(s,"Starweaver"));
+  resolve(s,"Evolve"); assert.equal(s.event,"Evolution");
+  resolve(s,"Superhuman"); assert.equal(s.title,"Superhuman"); assert.equal(s.phase,"road");
+});
+test("weapons retain independent mastery through equipping, duplicate rewards, saves and migration", async () => {
+  const {equipOwnedWeapon} = await import("../src/inventory.ts");
+  let s=fresh("Scout",false); s.weaponMastery=7;
+  const raid = name => {
+    s.phase="activity";s.activity="Armory";s.prizes=["Battle"];
+    resolve(s,name); assert.throws(()=>equipOwnedWeapon(s,"Ash bow")); resolve(s,"4");
+  };
+  raid("Star wand");
+  assert.equal(s.traits[7],"Ash bow");
+  assert.deepEqual(s.reserveWeapons,[{name:"Star wand",mastery:4}]);
+  equipOwnedWeapon(s,"Star wand");
+  s=validate(JSON.parse(JSON.stringify(s)));
+  equipOwnedWeapon(s,"Ash bow");assert.equal(s.weaponMastery,7);
+  raid("Ash bow");assert.equal(s.weaponMastery,7);
+  equipOwnedWeapon(s,"Star wand"); assert.equal(s.weaponMastery,4);
+  assert.throws(()=>validate({...s,reserveWeapons:[{name:"Star wand",mastery:16}]}));
+  const old=fresh("Scout",false); delete old.reserveWeapons;delete old.weaknessCleared;
+  assert.deepEqual(validate(old).reserveWeapons,[]);
+});
+test("every power roll returns its combat description, including Wellspring's five mana", async () => {
+  const {powerList} = await import("../src/armory.ts");
+  const s=fresh(); for(const n of ["Human","Ordinary fate","1"]) resolve(s,n);
+  for(const p of powerList) {
+    const detail=resolve(structuredClone(s),p.name);assert.equal(detail,p.detail);
+    assert.match(detail,/Deals magic damage/);
+    if(p.name==="Wellspring") assert.match(detail,/5 mana after paying the cast cost/);
+  }
+});
+
+test("every weapon has a labeled illustration and ranks have six ordered tiers", async () => {
+  const { weapons } = await import("../src/armory.ts");
+  const { weaponPicture } = await import("../src/weapon-art.ts");
+  const { rankTier } = await import("../src/ranks.ts");
+  for (const {name} of weapons) assert.ok(weaponPicture(name).includes('role="img" aria-label="' + name + '"'), name);
+  assert.equal(weaponPicture("Ordinary fate"), "");
+  assert.deepEqual([1,3,4,6,7,9,10,12,13,14,15,18].map(rankTier),
+    ["Common","Common","Uncommon","Uncommon","Rare","Rare","Epic","Epic","Legendary","Legendary","Mythic","Mythic"]);
+});
+test("tempering and enchanting increase normal strike damage without changing Attack", async () => {
+  const { damageBonus } = await import("../src/engine.ts");
+  const s = {...fresh("Scout",false), phase:"fight", foe:"Rat", enemyHp:200, gold:50, shards:8};
+  const damage = () => {
+    const trial = structuredClone(s);
+    fight(trial,"strike",() => .55);
+    return s.enemyHp - trial.enemyHp;
+  };
+  const attack = attributes(s).attack, base = damage(), initial = damageBonus(s);
+  manage(s,"upgrade");
+  assert.equal(damage(),base + 1);
+  manage(s,"enchant");
+  assert.equal(damage(),base + 4);
+  assert.equal(damageBonus(s),initial + 4);
+  assert.equal(attributes(s).attack,attack);
+});
+
+test("every race evolves once with nine lineage-specific forms, five tiers and persistent bonuses", async () => {
+  const { races, fates } = await import("../src/origin.ts");
+  const { evolutionWheel, lineages } = await import("../src/evolution.ts");
+  assert.deepEqual(Object.keys(lineages).sort(),Object.keys(races).sort());
+  for (const race of Object.keys(races)) {
+    const hero = fresh();
+    for (const v of [race,"Ordinary fate","0","None","1","1","1","1","1","No","1"]) resolve(hero,v);
+    resolve(hero,"Evolve");
+    const choices = wheel(validate(hero));
+    assert.equal(new Set(choices.map(o => o.name)).size,9);
+    assert.deepEqual(evolutionWheel(race).map(o=>o.weight),[18,18,18,13,13,10,4,4,2]);
+    for (const fate of fates) {
+      const options = evolutionWheel(race,fate.modifier);
+      assert.ok(options.every(o => o.weight >= 2));
+      assert.ok(Math.abs(options.reduce((n,o)=>n+o.weight,0)-100)<1e-8);
+    }
+    for (const [i,o] of choices.entries()) {
+      const run=structuredClone(hero);
+      const amount=[1,1,1,2,2,3,4,4,5][i], gift=lineages[race][i].gift;
+      assert.match(resolve(run,o.name),new RegExp(o.rarity));
+      if(gift==="health") { assert.equal(run.maxHp,hero.maxHp+4*amount);assert.equal(run.hp,hero.hp+4*amount); }
+      else assert.equal(run[gift],hero[gift]+amount);
+      const loaded=validate(run);
+      assert.equal(loaded.title,o.name);
+      assert.ok(!wheel(loaded).some(o=>o.name==="Evolve"));
+      assert.throws(()=>resolve(loaded,"Evolve"));
+    }
+  }
+  const legacy = fresh("Old scout",false);
+  legacy.traits[0]="Dragonkin";
+  resolve(legacy,"Evolve");
+  assert.ok(wheel(legacy).some(o=>o.name==="Ancient Dragon"));
+  for (const title of ["Thornblade","Oathkeeper","Starweaver"]) {
+    const old=validate({...legacy,title});
+    assert.equal(old.phase,"road");assert.equal(old.title,title);
+    assert.throws(()=>resolve(old,"Evolve"));
+  }
+});
+
+test("selling weapons pays once, preserves reserve mastery and supports an unarmed fallback", async () => {
+  const {confirmRelicSale,weaponSalePrice,storeArmoryWeapon} = await import("../src/inventory.ts");
+  const {relics} = await import("../src/content.ts");
+  assert.deepEqual(relics.map(confirmRelicSale),[false,false,false,true,true,true,true]);
+  const s=fresh("Scout",false); s.weaponMastery=7;
+  storeArmoryWeapon(s,"Star wand",15);
+  manage(s,"sell-weapon","Ash bow");
+  assert.equal(s.gold,25+weaponSalePrice(7));
+  assert.throws(()=>manage(s,"sell-weapon","Ash bow"));
+  s.activity="Weapon mastery";
+  assert.throws(()=>manage(s,"sell-weapon","Star wand"));
+  s.activity="";
+  manage(s,"sell-weapon","Star wand");
+  assert.equal(validate(s).traits[7],"Unarmed");
+  assert.throws(()=>manage(s,"sell-weapon","Unarmed"));
+});
+test("only road rolls count toward scaling and suppress the last adventure across reloads", () => {
+  const s=fresh("Scout",false);
+  resolve(s,"Treasure");resolve(s,"Roadwarden ring");
+  const loaded=validate(s);
+  assert.equal(loaded.adventureSpins,1);
+  assert.equal(loaded.lastAdventure,"Treasure");
+  const odds = hero => spans(wheel(hero)).find(w=>w.item.name==="Treasure").percent;
+  assert.ok(odds(loaded)<odds({...loaded,lastAdventure:""}));
+  resolve(loaded,"Encounter");choose(loaded,"aid");
+  assert.equal(odds(loaded)>odds({...loaded,lastAdventure:"Treasure"}),true);
+  for(const dungeon of [true,false]) {
+    const enter=n=>{
+      const hero={...fresh("Scout",false,0,"Easy"),adventureSpins:n,spins:n};
+      if(dungeon){hero.phase="thread";hero.event="Dungeon";resolve(hero,"Sealed ossuary");}
+      else {hero.phase="enemy";resolve(hero,wheel(hero)[0].name);}
+      return hero;
+    };
+    const a=enter(0),b=enter(32);
+    assert.equal(b.enemyMax-a.enemyMax,dungeon ? 15 : 12);
+    fight(a,"strike",()=>0);fight(b,"strike",()=>0);
+    assert.equal(a.hp-b.hp,3);
+    a.turn=b.turn=2;
+    a.hp=b.hp=32;
+    fight(a,"strike",()=>0);fight(b,"strike",()=>0);
+    assert.equal(a.hp-b.hp,5);
+  }
+});
+test("old victory and pending prize saves can continue with the same hero and no final boss wedge",async()=>{
+  const {continueJourney}=await import("../src/engine.ts");
+  for(const pending of [true,false]){
+    const old={...fresh("Scout",false),phase:pending?"activity":"ending",resume:pending?"ending":"road",
+      activity:pending?"Prize":"",prizes:pending?["Guardian"]:[],bossesDefeated:5};
+    delete old.campaignWon;delete old.adventureSpins;delete old.lastAdventure;
+    const hero=validate(old);assert.equal(hero.campaignWon,true);
+    if(pending)resolve(hero,"Claim a purse");
+    const prior={...hero};
+    continueJourney(hero);
+    assert.equal(validate(hero).phase,"road");
+    for(const key of ["characterId","prestige","gold","weaponMastery","hp"]) assert.equal(hero[key],prior[key]);
+    assert.ok(!wheel(hero).some(w=>w.name==="Final Boss"));
+    assert.throws(()=>continueJourney(hero));
+  }
+});
+
+test("each regional wheel has three foes vulnerable to each damage type, including persistent magic", async () => {
+  const {regions}=await import("../src/content.ts");
+  const {enemyDamage}=await import("../src/enemies.ts");
+  for(const [region] of regions.entries()){
+    const options=wheel({...fresh("Scout",false),phase:"enemy",region});
+    assert.equal(new Set(options.map(e=>e.name)).size,6);
+    for(const type of ["physical","magic"]) {
+      assert.equal(options.filter(e=>enemyDamage(e.name,type,8)===12).length,3);
+      assert.equal(options.filter(e=>enemyDamage(e.name,type,8)===6).length,3);
+    }
+    for(const foe of options.map(e=>e.name)){
+      const sample=(name,action)=>{
+        const hero={...fresh("Scout",false),phase:"fight",enemyHp:200,enemyMax:200,foe:name};
+        fight(hero,action,()=>0.5);
+        return 200-hero.enemyHp;
+      };
+      assert.equal(sample(foe,"strike"),enemyDamage(foe,"physical",sample("Neutral","strike")));
+      assert.equal(sample(foe,"magic"),enemyDamage(foe,"magic",sample("Neutral","magic")-2)+enemyDamage(foe,"magic",2));
+      assert.equal(enemyDamage(foe,"physical",0),0);
+    }
+  }
+});
+test("bulk sales validate the whole selection before paying once at ordinary prices", async()=>{
+  const {bulkSell,saleItems}=await import("../src/inventory.ts");
+  const hero={...fresh("Scout",false),bag:["Vesper charm"],affixes:["Keen"],equipped:"Vesper charm",
+    weaponMastery:3,reserveWeapons:[{name:"Star wand",mastery:4}]};
+  const copy=structuredClone(hero);
+  for(const invalid of [[],["Vesper charm","Missing"],["Star wand","Star wand"]]){
+    assert.throws(()=>bulkSell(hero,invalid));assert.deepEqual(hero,copy);
+  }
+  const items=saleItems(hero);
+  bulkSell(hero,items.map(i=>i.name));
+  assert.equal(hero.gold,copy.gold+items.reduce((a,i)=>a+i.price,0));
+  assert.equal(validate(hero).traits[7],"Unarmed");assert.deepEqual(hero.bag,[]);
+  assert.deepEqual(hero.reserveWeapons,[]);assert.equal(hero.equipped,"");
+  assert.throws(()=>bulkSell(hero,["Vesper charm"]));
+});
+
+test("last exchange counts actual enemy and player HP lost and survives reload",()=>{
+  const hero={...fresh("Scout",false),phase:"fight",foe:"Ironroot Colossus",enemyHp:100,enemyMax:100,burn:1,summon:1};
+  const old={...hero};delete old.lastDealt;delete old.lastTaken;delete old.hasExchange;
+  assert.equal(validate(old).hasExchange,false);
+  fight(hero,"strike",()=>0.5);
+  assert.equal(hero.lastDealt,100-hero.enemyHp);
+  assert.equal(hero.lastTaken,old.hp-hero.hp);
+  assert.deepEqual(validate(hero),hero);
+  hero.burn=0;hero.summon=0;
+  fight(hero,"guard",()=>0);
+  assert.equal(hero.lastDealt,0);assert.equal(hero.lastTaken,0);
+  hero.enemyHp=1;
+  fight(hero,"strike",()=>0.99);
+  assert.equal(hero.lastDealt,1);assert.equal(hero.lastTaken,0);
+  hero.phase="enemy";resolve(hero,wheel(hero)[0].name);
+  assert.equal(hero.hasExchange,false);
+});
+
+test("new weapons compare total attack after mastery; ties preserve the equipped weapon",async()=>{
+  const {storeArmoryWeapon,equipOwnedWeapon}=await import("../src/inventory.ts");
+  const s=fresh();for (const n of ["Human","Ordinary fate","0","None","1","1","1","1","1","No","5"]) resolve(s,n);
+  const base=attributes(s).attack;
+  storeArmoryWeapon(s,"Star wand",5);
+  assert.equal(s.traits[7],"Unarmed");assert.equal(attributes(s).attack,base);
+  equipOwnedWeapon(s,"Star wand");assert.equal(attributes(s).attack,base);
+  storeArmoryWeapon(s,"Iron glaive",15);assert.equal(s.traits[7],"Iron glaive");
+  assert.ok(attributes(s).attack>base);
+  storeArmoryWeapon(s,"Star wand",1);
+  assert.equal(s.reserveWeapons.find(w=>w.name==="Star wand").mastery,5);
+});
+
+test("postgame rematches follow 10, 15, 20, 20 fights and stay due after defeat",async()=>{
+  const {continueJourney,finalBoss,rematchReady}=await import("../src/engine.ts");
+  let hero={...fresh("Victor",false),phase:"ending",campaignWon:true,bossesDefeated:5};
+  for(const goal of [10,15,20,20]){
+    continueJourney(hero);assert.equal(hero.rematchGoal,goal);
+    for(let i=0;i<goal;i++){
+      assert.ok(!rematchReady(hero));
+      Object.assign(hero,{phase:"fight",foe:"Ash Marauder",enemyHp:1,enemyMax:8,hp:hero.maxHp});
+      fight(hero,"strike",()=>.99);
+      assert.equal(hero.rematchFights,i+1);
+      resolve(hero,"Claim a purse");
+      hero=validate(hero);
+    }
+    assert.deepEqual(wheel(hero).map(o=>o.name),["Final Boss"]);
+    resolve(hero,"Final Boss");hero.hp=1;hero.wards=0;fight(hero,"strike",()=>0);
+    assert.equal(hero.phase,"road");assert.ok(rematchReady(hero));
+    resolve(hero,"Final Boss");assert.equal(hero.foe,finalBoss);hero.enemyHp=1;
+    fight(hero,"strike",()=>.99);resolve(hero,"Claim a purse");assert.equal(hero.phase,"ending");
+  }
+  const prestige=fresh(hero.name,true,hero.prestige+1,hero.difficulty);
+  assert.equal(prestige.rematchGoal,0);assert.equal(prestige.rematchFights,0);
+});
+test("modes scale enemy HP and attacks, survive reload and lock during battle",async()=>{
+  const {changeDifficulty,scaledEnemyHealth,enemyAttackBonus}=await import("../src/difficulty.ts");
+  const hero={...fresh("Scout",false),spins:32,adventureSpins:32};
+  assert.equal(hero.difficulty,"Hard");
+  const check=["Easy","Hard","Brutal"].map(mode=>{
+    changeDifficulty(hero,mode);assert.equal(validate(hero).difficulty,mode);
+    return [scaledEnemyHealth(hero,10),enemyAttackBonus(hero,false),enemyAttackBonus(hero,true)];
+  });
+  assert.deepEqual(check,[[22,4,8],[32,8,13],[46,11,17]]);
+  hero.phase="fight";assert.throws(()=>changeDifficulty(hero,"Easy"));
+  assert.throws(()=>validate({...hero,difficulty:"Unknown"}));
+});
+test("player-facing source has no broken characters", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  for (const f of readdirSync("src"))
+    assert.ok(!readFileSync("src/" + f, "utf8").includes("�"), f);
+});
+test("weapon and power count wedges read as outcomes", () => {
+  const s = fresh();
+  for (const choice of ["Human", "Ordinary fate"]) resolve(s, choice);
+  assert.equal(wheel(s).find((w) => w.name === "0").label, "No powers");
 });

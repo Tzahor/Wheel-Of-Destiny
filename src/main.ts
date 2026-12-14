@@ -1,14 +1,25 @@
+import { modes, changeDifficulty } from "./difficulty.ts";
+import changelog from "../CHANGELOG.md?raw";
+import { affinityText } from "./enemies.ts";
+import { evolutionRace, evolutionWheel, lineages } from "./evolution.ts";
+import { weaponPicture } from "./weapon-art.ts";
+import { weaponByName, powerByName } from "./armory.ts";
+import { threadIntro } from "./threads.ts";
+import { activityTitle, rankOf } from "./adventure.ts";
+import { rankNames, rankTier } from "./ranks.ts";
+import { escapeText as esc } from "./markup.ts";
 import { stageTitle, characterRolls } from "./origin.ts";
-import { isBoss } from "./engine.ts";
+import { isBoss, damageBonus, gear } from "./engine.ts";
 import { catalog } from "./catalog.ts";
-import { rankings, register, score } from "./ladder.ts";
-import { steps, record, powers, racialBonus } from "./origin.ts";
+import { rankings, register, score, publishCharacter, globalRankings } from "./ladder.ts";
+import { weaknessDescription } from "./weakness.ts";
+import { originChoices, rankAdjustment, steps, record, powers, racialBonus } from "./origin.ts";
 import { powerCost } from "./engine.ts";
-import { affix, requiredLevel, manage, setBonus } from "./inventory.ts";
-import { attributes } from "./attributes.ts";
-import "./style.css";
+import { saleItems, bulkSell, confirmRelicSale, weaponSalePrice, relicSalePrice, equipOwnedWeapon, relicDescription, affix, requiredLevel, manage, setBonus } from "./inventory.ts";
+import { attributes, attributeEffect, attributeGuide } from "./attributes.ts";
+import gameStyles from "./style.css?inline";
 import {
-  fresh,
+  fresh, continueJourney, rematchReady,
   region,
   wheel,
   resolve,
@@ -18,6 +29,7 @@ import {
   train,
   log,
   type State,
+  type AdventureNotice,
 } from "./engine.ts";
 import {
   regions,
@@ -33,16 +45,32 @@ import { icon } from "./icons.ts";
 import { read, save, validate, key } from "./save.ts";
 import { prefs, storePrefs, tone, ambient } from "./audio.ts";
 import { newCode, remote } from "./cloud.ts";
+import { watchUpdates } from "./updates.ts";
+// Keep the interface and its responsive rules in the same cached release asset.
+const stylesheet = document.createElement("style");
+stylesheet.textContent = gameStyles;
+document.head.append(stylesheet);
+
 const app = document.querySelector<HTMLDivElement>("#app")!,
   panel = document.querySelector<HTMLDialogElement>("#panel")!,
   notice = document.querySelector<HTMLElement>("#notice")!;
-let slot = Number(localStorage.getItem("fate-slot")) || 1,
+let slot = Number(sessionStorage.getItem("fate-slot") ?? localStorage.getItem("fate-slot")) || 1,
   s: State = fresh(),
   busy = false,
   drawer = false,
   screen = "",
   timer: ReturnType<typeof setTimeout>,
   broken = false;
+// Browser errors read as jargon; players get what happened and what is safe.
+function problem(e: unknown) {
+  if (!(e instanceof Error)) return String(e);
+  if (e.name === "SyntaxError") return "That file is not a readable save.";
+  if (e.name === "QuotaExceededError")
+    return "Browser storage is full, so this action was not saved. Your earlier progress is safe.";
+  if (e instanceof TypeError && /fetch|network/i.test(e.message))
+    return "The cloud cannot be reached. Your progress is still saved on this device.";
+  return e.message;
+}
 function flash(t: string) {
   if (panel.open) {
     let msg = panel.querySelector<HTMLElement>(".feedback");
@@ -59,22 +87,31 @@ function flash(t: string) {
   clearTimeout(timer);
   timer = setTimeout(() => notice.classList.remove("show"), 4200);
 }
-try {
-  const loaded = read(slot);
-  s = loaded ?? fresh();
-  if (!loaded) save(slot, s);
-} catch (e) {
-  broken = true;
-  flash(String(e));
+let snapshot: string | null = null;
+let acting = false;
+let lastRarity = "";
+let pendingConfirm: { label: string; back: string; run: () => void | Promise<void> } | null = null;
+// An in-app confirmation replaces the browser's confirm() for destructive actions.
+function askFirst(message: string, label: string, run: () => void | Promise<void>) {
+  pendingConfirm = { label, back: screen, run };
+  show("Are you sure?", message);
 }
-const esc = (v: string) =>
-  v.replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ]!,
-  );
+function rememberSlot() {
+  snapshot = localStorage.getItem(key(slot));
+  sessionStorage.setItem("fate-slot", String(slot));
+}
+async function lock<T>(name: string, work: () => T | Promise<T>): Promise<T> {
+  return await navigator.locks.request("destiny-" + name, work);
+}
+function checkSnapshot() {
+  if (localStorage.getItem(key(slot)) === snapshot) return;
+  s = read(slot) ?? fresh();
+  rememberSlot();
+  broken = false;
+  close();
+  render();
+  throw Error("Another tab updated this character. Its latest progress is ready. Choose your next action.");
+}
 const navGroups = [
   [
     "Journey",
@@ -94,6 +131,7 @@ const navGroups = [
     ["Ranking ladder", "trophy"],
     ["Achievements", "trophy"],
     ["Bestiary", "book"],
+    ["Changelog", "scroll"],
   ],
 ] as const;
 function btn(label: string, act: string, cls = "quiet", extra = "") {
@@ -128,6 +166,7 @@ function persist() {
     throw error;
   }
   localStorage.setItem("fate-slot", String(slot));
+  rememberSlot();
   queueCloud();
 }
 let syncChain = Promise.resolve();
@@ -138,8 +177,9 @@ function queueCloud() {
   const snapshot = structuredClone(s);
   localStorage.setItem("cloud-dirty-" + id, JSON.stringify(snapshot));
   syncChain = syncChain
-    .then(async () => {
-      if (localStorage.getItem("sync-code-" + id) !== code) return;
+    .then(() => lock("cloud-" + id, async () => {
+      if (localStorage.getItem("sync-code-" + id) !== code ||
+          localStorage.getItem("cloud-dirty-" + id) !== JSON.stringify(snapshot)) return;
       const k = "sync-rev-" + id;
       const result = await remote(
         code,
@@ -152,8 +192,8 @@ function queueCloud() {
         localStorage.getItem("cloud-dirty-" + id) === JSON.stringify(snapshot)
       )
         localStorage.removeItem("cloud-dirty-" + id);
-    })
-    .catch((e) => flash(e.message));
+    }))
+    .catch((e) => flash(problem(e)));
 }
 async function pullCloud() {
   const id = slot,
@@ -180,14 +220,21 @@ async function pullCloud() {
       return flash("Cloud changes available. Open Save slots to resolve.");
     s = result.state;
     save(slot, s);
+    rememberSlot();
     localStorage.setItem("sync-rev-" + id, String(result.revision));
     render();
     flash("Adventure restored from cloud.");
   }
 }
+function rematchProgress() {
+  if (s.phase === "ending" || s.resume === "ending") return "The Sovereign of Ash is defeated.";
+  if (rematchReady(s)) return "The Sovereign of Ash has returned for a rematch.";
+  return s.rematchFights + " / " + (s.rematchGoal || 10) + " fights until the Sovereign returns.";
+}
 const title = () =>
-  s.phase === "thread"
-    ? s.event + " Wheel"
+  (s.phase === "road" || s.phase === "enemy") && rematchReady(s) ? "Final Boss Rematch" :
+  s.phase === "activity" ? activityTitle(s) : s.phase === "thread"
+    ? (s.event === "Evolution" ? evolutionRace(s) + " Evolution" : s.event) + " Wheel"
     : s.phase === "creation"
       ? (s.origin
           ? stageTitle(steps(s.rolls)[s.rolls.length], s.rolls)
@@ -222,6 +269,77 @@ function stat(
     '%"></em></i></div>'
   );
 }
+function strikeRange(attack: number) {
+  const bonus = attack + damageBonus(s);
+  return (bonus + 1) + "–" + (bonus + 6);
+}
+function combatSummary() {
+  const stats = attributes(s);
+  return "<h3>Combat ratings</h3>" + row("Attack", String(stats.attack)) +
+    row("Strike damage", strikeRange(stats.attack) + " on a normal hit") +
+    "<p>D6 + " + stats.attack + " Attack + " + gear(s) + " relic damage + " + s.upgrades +
+    " temper + " + (s.enchanted ? 3 : 0) + " enchant. A critical hit deals ×" + stats.criticalDamage +
+    " damage. A graze deals 1 and a natural 1 misses.</p>";
+}
+function guide() {
+  const descriptions = Object.keys(attributeGuide).map(stage => [stage,attributeEffect(stage,s.origin)]);
+  descriptions.push(
+    ["Attack","Adds to the D20 to hit and the D6 damage roll on a strike."],
+    ["Magic","Adds to the hit and damage rolls for basic casts and the damage roll for learned powers."],
+    ["Critical","Each point adds one critical face to the D20 for strikes and basic casts. Critical Damage is the multiplier."],
+    ["Armor and Resistance","Armor reduces incoming damage every turn. Resistance reduces heavy blows further."],
+    ["Dodge","Adds to your D20 when you take the Dodge action."],
+    ["Luck","Improves vault checks and the odds of rarer relics."],
+    ["Wisdom","Every 2 Wisdom above 10 add 1 to your vault check."],
+    ["Charisma","Every 2 Charisma above 10 earn 1 extra XP for guiding a pilgrim."],
+    ["Dexterity and Constitution",s.origin ? "These show your Speed and Durability respectively." :
+      "Dexterity helps Dodge, Speed and critical chance. Every 4 Constitution above 10 grant 1 Armor."],
+  );
+  return '<details class="attribute-guide"><summary>How attributes work</summary><dl>' +
+    descriptions.filter(([,detail]) => detail).map(([label,detail]) =>
+      "<dt>" + label + "</dt><dd>" + detail + "</dd>").join("") + "</dl></details>";
+}
+function rankMeter(rank: number, effective = false) {
+  if (!rank && !effective) return "";
+  const outside = rank < 1 || rank > 15;
+  const description = outside ? rank + " effective · outside the 1–15 roll range" : rank + " / 15";
+  return '<div class="rank-meter" role="meter" aria-label="Attribute rank" aria-valuemin="0" aria-valuemax="15" aria-valuenow="' +
+    Math.min(15,rank) + '" aria-valuetext="' + description + '"><strong>' + description + '</strong><div aria-hidden="true">' +
+    Array.from({length:15}, (_,i) => '<i class="' + (i < rank ? "lit" : "") + '"></i>').join("") + '</div></div>';
+}
+function rankTitle(stage: string, value: number) {
+  return rankNames(stage)?.[value - 1] ?? (value === 0 ? "Below rank 1" : "Beyond rank 15");
+}
+function lastAdjustment() {
+  return rankAdjustment(record(s.rolls), s.lastStage, s.lastRank, s.weaknessCleared);
+}
+function signed(amount: number) {
+  return amount > 0 ? "+" + amount : String(amount);
+}
+function rankBreakdown(adjustment: ReturnType<typeof rankAdjustment>) {
+  return '<p class="rank-breakdown">Rolled ' + adjustment.base + ' · ' +
+    adjustment.changes.map(c => esc(c.source) + ' ' + signed(c.amount)).join(' · ') +
+    ' → ' + adjustment.value + '</p>';
+}
+const row = (l: string, r: string) =>
+    '<div class="row"><span>' + l + "</span><strong>" + r + "</strong></div>";
+function characterRollRow(stage: string, value: string, hero: State) {
+  const rolls = hero.rolls;
+  if (stage === "Weakness")
+    return row(stage, esc(value === "None" ? "No weakness" : value) + '<small>' + esc(hero.weaknessCleared ? "Starting penalty cleared by training." : weaknessDescription(value)) + '</small>');
+  if (/^Power \d+$/.test(stage) && powerByName.has(value)) return row(esc(stage),esc(value) + "<small>" + esc(powerByName.get(value)!.detail) + "</small>");
+  const base = Number(value.match(/\((\d+)\/15\)$/)?.[1] || 0);
+  const adjusted = rankAdjustment(record(rolls), stage, base, hero.weaknessCleared);
+  if (base && adjusted.changes.length)
+    return row(esc(stage), esc(rankTitle(stage, adjusted.value)) + rankMeter(adjusted.value,true) + rankBreakdown(adjusted));
+  return row(esc(stage), esc(value) + rankMeter(base));
+}
+function trainingTrack() {
+  const floor = rankOf(s, s.training);
+  return '<details class="training-track" open><summary>Current rank ' + floor + ' / 15</summary><ol>' +
+    rankNames(s.training).map((name,i) => '<li>' + (i+1 < floor ? '<del>' + esc(name) + '</del>' : esc(name)) +
+      (i+1 === floor ? ' · current' : '') + '</li>').join("") + '</ol></details>';
+}
 function rail() {
   return (
     '<aside class="rail"><section class="card charcard"><div class="sectionhead"><span>' +
@@ -237,14 +355,15 @@ function rail() {
     "</p><small>Level " +
     s.level +
     "</small></div></div>" +
+    (s.lastRank ? "<p>" + esc(lastAdjustment().changes.length ? rankTitle(s.lastStage,lastAdjustment().value) : s.last) + "</p>" + rankMeter(lastAdjustment().value,true) : "") +
     stat("Health", s.hp, s.maxHp, "red", "heart") +
     stat("Mana", s.mana, 12, "blue", "drop") +
     stat("Experience", s.xp, s.level * 20, "gold", "spark") +
     '</section><section class="card quest"><div class="sectionhead"><span>' +
     icon("scroll", 15) +
     " ACTIVE QUEST</span></div><h3>The Hollow Gate</h3><p>" +
-    (s.phase === "ending"
-      ? "The campaign is won."
+    (s.campaignWon
+      ? rematchProgress()
       : s.bossesDefeated >= 5
         ? "Land on Final Boss and defeat the Sovereign of Ash."
         : "Defeat five bosses to reveal the Sovereign of Ash.") +
@@ -277,9 +396,9 @@ function wheelCard() {
         ? "EXPLORATION WHEEL"
         : "DESTINY WHEEL") +
     " <i></i></div><h2>" +
-    title() +
+    esc(title()) +
     "</h2><p>" +
-    (s.phase === "road"
+    (s.phase === "activity" ? ({Training:"Spin to choose what to practice.", Practice:"Only your current rank or higher can land.", Prize:"Spin to claim your reward.", Armory:"Spin to find a weapon.", "Weapon mastery":"Roll your proficiency with this weapon."} as Record<string,string>)[s.activity] : s.phase === "road"
       ? "Spin to discover what waits beyond the mist."
       : s.phase === "creation"
         ? s.origin
@@ -291,7 +410,7 @@ function wheelCard() {
             : "Roll your ancestry. Each race grants its own attribute bonuses."
           : "Weave thread " + (s.stage + 1) + " of 13 into your character."
         : s.phase === "thread"
-          ? "Spin to discover how this thread unfolds."
+          ? threadIntro(s.event)
           : "Let the wheel reveal your " +
             (s.phase === "loot" ? "reward." : "opponent.")) +
     '</p></div><div class="instrument"><span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span><div class="orbit"></div>' +
@@ -304,7 +423,7 @@ function wheelCard() {
       "stance",
       s.phase === "road" ? "" : "hidden",
     ) +
-    '</div><div class="wheelfoot"><span>' +
+    '</div>' + (s.activity === 'Practice' ? trainingTrack() : '') + (s.friendRolls ? '<p>Companion advantage · ' + s.friendRolls + ' eligible rolls left</p>' : '') + '<div class="wheelfoot"><span>' +
     icon("spark", 13) +
     " " +
     items.length +
@@ -335,31 +454,43 @@ function diceTray() {
     "</div>"
   );
 }
+function exchangePanel(showHealth = true) {
+  function tile(label:string, damage:number, healthLabel:string, hp:number, max:number) {
+    const health = showHealth ? '<small>' + healthLabel + '<strong>' + hp + ' / ' + max +
+      '</strong></small><i aria-hidden="true"><em style="width:' + (100 * hp / max) + '%"></em></i>' : "";
+    return '<div class="damage-tile"><span>' + label + '</span><b>' +
+      (s.hasExchange ? damage : "—") + '</b>' + health + '</div>';
+  }
+  return '<section class="exchange" aria-label="Last exchange" aria-live="polite"><div class="eyebrow">LAST EXCHANGE</div><div class="damage-pair">' +
+    tile("You dealt",s.lastDealt,"Enemy HP",s.enemyHp,s.enemyMax) +
+    tile("You took",s.lastTaken,"Your HP",s.hp,s.maxHp) + '</div></section>';
+}
 function encounterCard() {
   let head = "",
     story = "",
     actions = "",
     art = "";
   if (s.phase === "fight") {
+    const gifts = powers(s.rolls);
     head = s.foe;
     art = isBoss(s.foe) ? "boss" : "monster";
     story =
       s.turn % 3 === 2
         ? "The enemy draws back for a heavy blow."
         : "Your foe advances. Choose your next move.";
+    story += " " + affinityText(s.foe);
     actions =
-      stat("Enemy health", s.enemyHp, s.enemyMax, "red", "shield") +
       [
         ["strike", "Strike · D6"],
         ...(!s.origin || s.traits[9] ? [["magic", "Cast · 3 mana"]] : []),
-        ...powers(s.rolls).map((p, i) => [
+        ...gifts.map((p, i) => [
           "gift-" + i,
           p.name +
             (s.cooldown
               ? " · " + s.cooldown + " turns"
               : " · " + powerCost(s, p.control) + " mana"),
         ]),
-        ...(s.traits[9] && !powers(s.rolls).some((p) => p.name === s.traits[9])
+        ...(s.traits[9] && !gifts.some((p) => p.name === s.traits[9])
           ? [["skill", s.traits[9] + " · " + powerCost(s) + " mana"]]
           : []),
         ["guard", "Guard · +4 mana"],
@@ -370,7 +501,7 @@ function encounterCard() {
           btn(
             esc(l),
             "fight:" + id,
-            "quiet",
+            id === "strike" ? "primary" : "quiet",
             (id === "magic" && s.mana < 3) ||
               ((id === "skill" || id.startsWith("gift-")) &&
                 (s.cooldown > 0 ||
@@ -378,7 +509,7 @@ function encounterCard() {
                     powerCost(
                       s,
                       id.startsWith("gift-")
-                        ? powers(s.rolls)[Number(id.slice(5))]?.control
+                        ? gifts[Number(id.slice(5))]?.control
                         : undefined,
                     ))) ||
               (id === "dodge" && s.stamina < 3) ||
@@ -423,10 +554,10 @@ function encounterCard() {
     actions =
       s.phase === "dead"
         ? btn("Open save slots", "open:Save slots")
-        : btn("Begin a prestige journey", "prestige", "primary");
+        : btn("Continue the journey", "continue-journey", "primary") + btn("Begin a prestige journey", "prestige", "quiet");
   }
   return (
-    '<section class="card encounter"><div class="eyebrow">' +
+    '<section class="card encounter' + (s.phase === "fight" ? " combat" : "") + '"><div class="eyebrow">' +
     (s.phase === "fight" ? "TURN " + (s.turn + 1) : "THE CHRONICLE") +
     '</div><div class="scene ' +
     art +
@@ -434,7 +565,7 @@ function encounterCard() {
     esc(head) +
     "</h2><p>" +
     esc(story) +
-    '</p><div class="actions">' +
+    '</p>' + (s.phase === "fight" ? exchangePanel() : "") + '<div class="actions">' +
     actions +
     "</div>" +
     diceTray() +
@@ -448,6 +579,16 @@ function encounterCard() {
 }
 function render() {
   document.body.classList.toggle("reduced", prefs.reduced);
+  const prior = (document.activeElement as HTMLElement | null)?.dataset?.act;
+  draw();
+  // Re-rendering replaces every button, so put keyboard focus back where it was.
+  if (prior && !panel.open)
+    (
+      app.querySelector<HTMLElement>('[data-act="' + CSS.escape(prior) + '"]:not(:disabled)') ??
+      app.querySelector<HTMLElement>(".actions button:not(:disabled), [data-act=spin]")
+    )?.focus();
+}
+function draw() {
   app.innerHTML =
     '<div class="shell"><aside class="sidebar ' +
     (drawer ? "open" : "") +
@@ -470,9 +611,9 @@ function render() {
     '<main><header class="top"><div>' +
     btn(icon("menu"), "menu", "mobile-menu", 'aria-label="Navigation"') +
     icon("compass", 15) +
-    ' <span>Chronicle</span><b>›</b> Adventure</div><aside><span class="money">' +
+    ' <span>Chronicle</span><b>›</b> <em class="here">Adventure</em></div><aside><span class="money">' +
     icon("coin", 16) +
-    " " +
+    " Gold " +
     s.gold +
     "</span><i></i>" +
     btn(
@@ -493,14 +634,36 @@ function render() {
     " " +
     region(s).landmark +
     '</span></section><div class="grid">' +
-    (["creation", "road", "loot", "enemy", "thread"].includes(s.phase)
+    (["creation", "road", "loot", "enemy", "thread", "activity"].includes(s.phase)
       ? wheelCard()
       : encounterCard()) +
     rail() +
     "</div></div></main></div>";
 }
 let catalogIndex = 0;
-function show(page: string) {
+let referenceWheels: ReturnType<typeof catalog> | undefined;
+const selectedSales = new Set<string>();
+function saleTotal() {
+  const items = saleItems(s).filter(item => selectedSales.has(item.name));
+  return items.length + " selected · " + items.reduce((sum,item) => sum + item.price,0) + " gold";
+}
+let ladderPage = 0;
+async function loadGlobalLadder() {
+  const target = panel.querySelector<HTMLElement>("#global-standings");
+  if (!target) return;
+  const page=ladderPage;
+  try {
+    const {entries,more}=await globalRankings(page);
+    target.innerHTML = (entries.map((entry,i)=>'<details><summary>' +
+      (entry.portrait ? '<img class="champion-thumb" loading="lazy" src="' + esc(entry.portrait) + '" alt="Champion portrait of ' + esc(entry.name) + '">' : "") +
+      row("#"+(page*25+i+1)+" · "+esc(entry.name),entry.score+" pts") + "</summary>" +
+      row("Race",esc(entry.race)) + row("Level",String(entry.level)) + row("Victories",String(entry.wins)) +
+      "</details>").join("") || "<p>No characters on this page yet.</p>") +
+      (page ? btn("Previous","ladder-prev") : "") + (more ? btn("Next","ladder-next") : "");
+  } catch { target.textContent = "Global standings are unavailable. Reconnect and press Refresh."; }
+}
+function show(page: string, detail?: string, combatResult = false) {
+  if (page !== "Review sale" && !(page === "Bulk sell" && screen === "Review sale")) selectedSales.clear();
   screen = page;
   drawer = false;
   if (page === "Adventure") {
@@ -509,9 +672,57 @@ function show(page: string) {
     return;
   }
   let body = "";
-  const row = (l: string, r: string) =>
-    '<div class="row"><span>' + l + "</span><strong>" + r + "</strong></div>";
-  if (page === "Main menu") {
+
+  if (page === "Bulk sell" || page === "Review sale") {
+    const review = page === "Review sale";
+    const list = saleItems(s).filter(item => !review || selectedSales.has(item.name));
+    const rows = list.map(item => {
+      const label = "<span>" + esc(item.name) + "<small>" + esc(item.detail) + "</small></span><strong>" + item.price + " gold</strong>";
+      return review ? '<div class="row">' + label + '</div>' :
+        '<label class="row sale-item"><input type="checkbox" data-sale="' + esc(item.name) + '"' +
+        (selectedSales.has(item.name) ? " checked" : "") + ">" + label + "</label>";
+    }).join("");
+    body = (rows || "<p>No items available to sell.</p>") + '<p id="sale-total" aria-live="polite">' + saleTotal() + "</p>" +
+      (review ? btn("Confirm sale","bulk-confirm","primary") + btn("Edit selection","open:Bulk sell") :
+        btn("Review sale","open:Review sale","primary",selectedSales.size ? "" : "disabled")) +
+      btn("Cancel","open:Inventory");
+  } else if (page === "Sell relic?" && detail && s.bag.includes(detail)) {
+    body = "<p>Sell " + esc(detail) + " (" + tiers[relics.indexOf(detail)] + ") for " +
+      relicSalePrice(detail) + " gold?" + (s.equipped === detail ? " Its equipped bonus will be removed." : "") + "</p>" +
+      btn("Keep relic","open:Inventory","primary") + btn("Confirm sale","confirm-sale:" + detail,"quiet");
+  } else if (page === "Are you sure?" && pendingConfirm) {
+    body = '<p>' + esc(detail || "") + "</p>" +
+      btn("Cancel", pendingConfirm.back ? "open:" + pendingConfirm.back : "close", "primary") +
+      btn(esc(pendingConfirm.label), "confirm-yes", "quiet danger");
+  } else if (page === "Your hero") {
+    const r = record(s.rolls);
+    body =
+      '<div class="reveal"><div class="eyebrow">' + esc(r.Race || s.traits[0]) + " · " + esc(r.Fate || "") + "</div><h2>" +
+      esc(s.name) + "</h2><p>Final roll: " + esc((s.lastStage ? s.lastStage + " · " : "") + s.last) +
+      ". Your wayfarer is ready for the March.</p></div>" +
+      row("Health", String(s.maxHp)) +
+      row("Powers", esc(powers(s.rolls).map((p) => p.name).join(", ") || "None")) +
+      row("Weapon", esc(r["Weapon type"] || "Unarmed · fist mastery")) +
+      row("Weakness", esc(r.Weakness || "None")) +
+      btn("Begin the March", "close", "primary") +
+      btn("Add to ranking ladder", "open:Ranking ladder");
+  } else if (page === "A foe appears" || page === "A guardian blocks the road") {
+    body =
+      '<div class="reveal"><div class="scene ' + (isBoss(s.foe) ? "boss" : "monster") + '"></div><h2>' + esc(s.foe) + "</h2><p>" +
+      esc(affinityText(s.foe) || detail || s.log[0]) + "</p></div>" +
+      btn("Face " + (isBoss(s.foe) ? "the guardian" : "the foe"), "close", "primary");
+  } else if (detail && page !== "Wheel result") {
+    body = (combatResult ? exchangePanel(false) : "") + '<p class="entry">' + esc(detail) + "</p>" + btn("Continue","close","primary");
+  } else if (page === "Changelog") {
+    const releases = changelog.split(/^## /m).filter(section => section.startsWith("Version ")).reverse();
+    body = releases.map((section, index) => {
+      const [heading, ...lines] = section.trim().split(/\r?\n/);
+      const items = lines.filter(line => line.startsWith("- ")).map(line =>
+        "<li>" + esc(line.slice(2)).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>") + "</li>");
+      return '<details class="release-notes"' + (index === 0 ? " open" : "") + "><summary>" +
+        esc(heading) + "</summary><ul>" + items.join("") + "</ul></details>";
+    }).join("");
+  } else if (page === "Main menu") {
     body =
       '<div class="menuland"></div><p>The Ashen Chronicle</p>' +
       btn("Continue adventure", "close", "primary") +
@@ -527,7 +738,11 @@ function show(page: string) {
       esc(s.name) +
       "</h2></div>" +
       row("Title", esc(s.title)) +
-      row("Level", String(s.level)) +
+      (s.campaignWon && s.phase === "road" ? btn("Begin a prestige journey","prestige") : "") +
+      (s.title === "Wayfarer" ? "" : row("Evolution", esc(s.title) + "<small>" +
+        esc((Object.hasOwn(lineages,evolutionRace(s)) && evolutionWheel(evolutionRace(s)).find(f => f.name === s.title)?.detail) ||
+        "This character has completed its evolution.") + "</small>")) +
+      row("Level", String(s.level)) + combatSummary() + guide() +
       Object.entries(attributes(s))
         .map(([k, v]) =>
           row(
@@ -536,10 +751,12 @@ function show(page: string) {
           ),
         )
         .join("") +
+      row("Equipped weapon",esc(s.traits[7] || "Unbound")) +
+      row("Weapon mastery", s.weaponMastery ? esc(rankNames("Weapon mastery")[s.weaponMastery-1]) + rankMeter(s.weaponMastery) : "Untrained") +
       row("Stamina", s.stamina + " / 10") +
       (s.origin
         ? characterRolls(s.rolls)
-            .map(([k, v]) => row(esc(k), esc(v)))
+            .map(([k, v]) => characterRollRow(k, v, s))
             .join("") +
           (s.rolls[0] ? row("Racial advantages", racialBonus(s.rolls[0])) : "")
         : s.traits.map((t, i) => row(stages[i][0], esc(t))).join("")) +
@@ -547,15 +764,17 @@ function show(page: string) {
   } else if (page === "Ranking ladder") {
     const list = rankings();
     body =
-      "<p>Save a snapshot after creation. Rankings on this device count combat stats, health, power ratings, levels, victories, seals and prestige.</p>" +
+      "<p>Induct a character to share its name, race, level, victories and score with every player. Final-boss victors also publish a champion portrait showing their race, powers and equipped weapon.</p>" +
       btn(
         list.some((x) => x.characterId === s.characterId)
-          ? "Update character snapshot"
-          : "Save character to ladder",
+          ? "Publish updated ranking"
+          : "Induct into global leaderboard",
         "rank",
         "primary",
         s.phase === "creation" ? "disabled" : "",
       ) +
+      "<h3>Global standings</h3>" + btn("Refresh","ladder-refresh") +
+      '<div id="global-standings" aria-live="polite">Loading standings…</div><h3>Snapshots on this device</h3>' +
       (list.length
         ? list
             .map(
@@ -566,11 +785,12 @@ function show(page: string) {
                   score(entry) + " pts",
                 ) +
                 "</summary>" +
+                btn("Publish this snapshot","publish-snapshot:"+entry.characterId) +
                 row("Race", esc(entry.rolls[0] || entry.traits[0])) +
                 row("Level", String(entry.level)) +
                 (entry.origin
                   ? characterRolls(entry.rolls)
-                      .map(([k, v]) => row(esc(k), esc(v)))
+                      .map(([k, v]) => characterRollRow(k,v,entry))
                       .join("")
                   : row("Class", esc(entry.traits[2]))) +
                 "</details>",
@@ -583,8 +803,27 @@ function show(page: string) {
         page === "Inventory" ? "View equipment" : "View inventory",
         "open:" + (page === "Inventory" ? "Equipment" : "Inventory"),
       ) +
-      row("Weapon", esc(s.traits[7] || "Unbound")) +
+      btn("Bulk sell","open:Bulk sell","quiet",saleItems(s).length ? "" : "disabled") +
+      combatSummary() + '<h3>Weapons</h3>' +
+      (s.traits[7] ? [{name:s.traits[7],mastery:s.weaponMastery}, ...s.reserveWeapons].map(w => {
+        const active = w.name === s.traits[7];
+        const mastery = w.name === "Unarmed" ? Number(record(s.rolls)["Fist mastery"] || 0) : w.mastery;
+        const scale = w.name === "Unarmed" ? "Fist mastery" : "Weapon mastery";
+        const weapon = weaponByName.get(w.name);
+        const traits = [...s.traits];
+        traits[7] = w.name;
+        const preview = attributes({...s,traits,weaponMastery:w.mastery});
+        return '<div class="row weapon-row"><span>' + esc(w.name) + '<small>' + scale + ' · ' +
+          (mastery ? esc(rankNames(scale)[mastery-1]) + ' · ' : '') + mastery + '/15</small><small>' +
+          (weapon ? '+' + weapon.bonus + ' ' + weapon.stat + ' · ' : '') +
+          'Attack ' + preview.attack + ' · Strike ' + strikeRange(preview.attack) + '</small></span>' +
+          (active ? '<strong>Equipped</strong>' : btn("Equip","wield:" + w.name,"quiet",
+            s.activity === "Weapon mastery" || s.training === "Weapon mastery" ? "disabled" : "")) +
+          (weapon ? btn("Sell · " + weaponSalePrice(mastery) + " gold","sell-weapon:" + w.name,"quiet",
+            active && (s.training === "Weapon mastery" || s.activity === "Weapon mastery") ? "disabled" : "") : "") + "</div>";
+      }).join("") : "<p>No weapon acquired yet.</p>") +
       row("Armor", esc(s.traits[8] || "Unbound")) +
+      row("Gold", String(s.gold)) +
       row("Healing potions", String(s.potions)) +
       row("Moon shards", String(s.shards)) +
       btn(
@@ -594,12 +833,12 @@ function show(page: string) {
         s.shards < 2 ? "disabled" : "",
       ) +
       btn(
-        s.enchanted ? "Weapon enchanted" : "Enchant weapon · 4 shards",
+        s.enchanted ? "Weapon enchanted" : "Enchant weapon · +3 damage · 4 shards",
         "enchant",
         "quiet",
         s.enchanted || s.shards < 4 ? "disabled" : "",
       ) +
-      row("Matched arms", setBonus(s) ? "+1 attack" : "Inactive") +
+      (s.origin ? "" : row("Matched arms", setBonus(s) ? "+1 attack" : "Inactive")) +
       row("Equipped relic", esc(s.equipped || "None")) +
       s.bag
         .map(
@@ -607,13 +846,7 @@ function show(page: string) {
             '<div class="row"><span>' +
             esc(n) +
             "<small>" +
-            tiers[relics.indexOf(n)] +
-            " · +" +
-            (relics.indexOf(n) + 1) +
-            " base damage · " +
-            affix(s, n) +
-            " · Level " +
-            requiredLevel(n) +
+            esc(relicDescription(n,s)) +
             "</small></span>" +
             btn(
               s.equipped === n ? "Equipped" : "Equip",
@@ -621,17 +854,17 @@ function show(page: string) {
               "quiet",
               s.equipped === n || s.level < requiredLevel(n) ? "disabled" : "",
             ) +
-            btn("Sell · " + (5 + 3 * relics.indexOf(n)), "sell:" + n) +
+            btn("Sell · " + relicSalePrice(n), "sell:" + n) +
             "</div>",
         )
         .join("") +
       btn(
-        "Temper weapon · 15 gold",
+        "Temper weapon · +1 damage · 15 gold",
         "upgrade",
         "quiet",
         s.gold < 15 ? "disabled" : "",
       ) +
-      "<p>Tempering adds 1 weapon damage. Current bonus +" +
+      "<p>Tempering adds 1 damage each time. Enchanting adds 3 damage once. Both apply to strikes and basic casts and carry over when you switch weapons. Current temper bonus +" +
       s.upgrades +
       ".</p><p>Keen adds 2 damage. Warded adds 2 armor. Fortunate adds 2 luck. Bloodbound adds 4 damage but drains 2 health on attacks.</p>";
   } else if (page === "Travel stance") {
@@ -653,11 +886,11 @@ function show(page: string) {
         )
         .join("");
   } else if (page === "Wheel library") {
-    const list = catalog(),
+    const list = referenceWheels ??= catalog(),
       entry = list[catalogIndex];
     body =
       '<label>Browse wheels<select id="wheel-list">' +
-      ["Character creation", "Adventure", "Legacy character creation"]
+      ["Character creation", "Adventure", "Evolution", "Legacy character creation"]
         .map(
           (group) =>
             '<optgroup label="' +
@@ -699,9 +932,9 @@ function show(page: string) {
         row(
           icon(x.item.icon, 15) +
             " " +
-            (x.item.label || x.item.name) +
+            esc(x.item.label || x.item.name) +
             "<small>" +
-            x.item.detail +
+            esc(x.item.detail) +
             "</small>",
           Number(x.percent.toFixed(2)) + "%",
         ),
@@ -749,12 +982,12 @@ function show(page: string) {
     body =
       "<h3>The Ember Seals</h3><p>" +
       region(s).clue +
-      (s.bossesDefeated>=5?" Spin the adventure wheel for a 20% chance to face the Sovereign of Ash.</p>":" Explore four paths to reach its guardian.</p>") +
+      (s.campaignWon ? " " + rematchProgress() + "</p>" : s.bossesDefeated>=5?" The Sovereign of Ash awaits on the adventure wheel.</p>":" Explore four paths to reach its guardian.</p>") +
       row("Bosses defeated", String(s.bossesDefeated) + " / 5") +
       row(
         "Final Boss",
-        s.phase === "ending"
-          ? "Defeated"
+        s.campaignWon
+          ? rematchProgress()
           : s.bossesDefeated >= 5
             ? "On the adventure wheel"
             : "Locked",
@@ -770,18 +1003,23 @@ function show(page: string) {
       ["First turning", s.spins >= 1],
       ["Blooded blade", s.wins >= 1],
       ["Friend of pilgrims", s.rep >= 3],
-      ["Beacon bearer", s.phase === "ending" || s.prestige > 0],
+      ["Beacon bearer", s.campaignWon || s.prestige > 0],
     ]
       .map(([n, v]) => row(String(n), v ? "Earned" : "Locked"))
       .join("");
   } else if (page === "Bestiary") {
     body = s.visited.length
       ? s.visited
-          .map((n) => row(esc(n), isBoss(n) ? "Guardian" : "Road foe"))
+          .map((n) => row(esc(n), isBoss(n) ? "Guardian" : affinityText(n) || "Road foe"))
           .join("")
       : "<p>Face a creature in combat to record it here.</p>";
   } else if (page === "Settings") {
     body =
+      "<h3>Combat difficulty</h3>" + row("Current mode",s.difficulty) +
+      "<p>Easy uses the original enemy scaling. Hard gives enemies more health and stronger attacks. Brutal increases both further as you adventure.</p>" +
+      modes.map(mode=>btn(mode,"difficulty:"+mode,mode===s.difficulty?"primary":"quiet",
+        'aria-pressed="' + (mode===s.difficulty) + '"' + (s.phase==="fight"?" disabled":""))).join("") +
+      (s.phase==="fight"?"<p>You can switch modes between fights.</p>":"") +
       "<p>Audio starts after your first interaction.</p>" +
       (["music", "sfx", "ui", "duration"] as const)
         .map(
@@ -814,7 +1052,7 @@ function show(page: string) {
         .map((i) => {
           let n = "Empty slot";
           try {
-            const a = read(i);
+            const a = read(i, localStorage, false);
             if (a) n = esc(a.name) + " · Level " + a.level;
           } catch {
             n = "Damaged snapshot";
@@ -835,7 +1073,6 @@ function show(page: string) {
           );
         })
         .join("") +
-      btn("New journey in this slot", "restart") +
       btn("Save now", "manual") +
       btn("Export save", "export") +
       '<label class="file">Import save <input type="file" accept=".json,application/json" id="import"></label>' +
@@ -847,45 +1084,121 @@ function show(page: string) {
           '">' +
           btn("Create cloud copy", "cloud:create") +
           btn("Load cloud copy", "cloud:load") +
-          btn("Disconnect", "cloud:off"));
+          btn("Disconnect", "cloud:off")) +
+      '<section class="danger-zone"><h3>Start over</h3><p>Erase ' +
+      (broken ? "the damaged save" : esc(s.name)) + " in slot " + slot + " and create a new character.</p>" +
+      btn("New journey in this slot", "restart", "quiet danger") +
+      "</section>";
   } else if (page === "New character") {
     body =
       '<label>Character name<input id="name" maxlength="28" value="Rowan"></label><label><input id="hard" type="checkbox"> Permadeath</label>' +
       btn("Begin the creation wheels", "create", "primary");
   } else if (page === "Wheel result") {
+    const adjustment = lastAdjustment();
+    const adjusted = s.lastRank > 0 && adjustment.changes.length > 0;
+    const rank = adjusted ? adjustment.value : s.lastRank;
+    const rarity = s.lastRank ? rankTier(rank) : "";
+    const help = s.lastRank ? attributeEffect(s.lastStage,s.origin) : "";
     const tier = relics.includes(s.last) ? tiers[relics.indexOf(s.last)] : "";
+    // Rare and better outcomes take their rarity colour; ordinary results stay plain.
+    const accent = tier || (lastRarity === "Common" ? "" : lastRarity);
     body =
       '<div class="reveal ' +
-      tier.toLowerCase() +
+      accent.toLowerCase() +
       '">' +
       (tier
         ? '<div class="lootart"></div><div class="eyebrow">' +
           tier.toUpperCase() +
           " RELIC</div>"
         : "") +
-      '<div class="resultstar">' +
-      icon("star", 48) +
-      "</div><h2>" +
-      esc(s.last) +
-      "</h2><p>" +
-      esc(s.log[0]) +
-      "</p></div>" +
+      (weaponPicture(s.last) || '<div class="resultstar">' + icon("star", 48) + '</div>') +
+      (rarity ? '<div class="rank-label rank-' + rarity + '">' + rarity + '</div>' : '') +
+      (rarity ? '<h2 class="rank-' + rarity + '">' : '<h2>') +
+      esc(adjusted ? rankTitle(s.lastStage, adjustment.value) : s.last) +
+      "</h2>" + (adjusted ? rankMeter(adjustment.value,true) + rankBreakdown(adjustment) : rankMeter(s.lastRank)) + "<p>" +
+      esc(s.lastStage === "Weakness" ? weaknessDescription(record(s.rolls).Weakness) : adjusted ? "Original roll · " + s.last + (detail ? ". " + detail : "") : detail ?? s.log[0]) +
+      "</p>" + (help ? "<p>" + esc(help) + "</p>" : "") + "</div>" +
       btn("Continue", "close", "primary");
   }
   panel.innerHTML =
     '<div class="modalhead"><span class="eyebrow">THE ASHEN CHRONICLE</span>' +
+    '<span class="wallet">Gold ' + s.gold + "</span>" +
     btn("×", "close", "mini", 'aria-label="Close dialog"') +
     '</div><h2 class="modaltitle">' +
-    page +
+    esc(page) +
     "</h2>" +
     body;
+  // Name the dialog after the outcome so screen readers announce it, and start on the main action.
+  const outcome = panel.querySelector(".reveal h2");
+  outcome?.setAttribute("id", "outcome-title");
+  panel.setAttribute("aria-labelledby", outcome ? "outcome-title" : "modal-title");
+  panel.querySelector(".modaltitle")?.setAttribute("id", "modal-title");
   if (!panel.open) panel.showModal();
+  if (outcome || pendingConfirm) panel.querySelector<HTMLElement>(".primary")?.focus();
+  if (page === "Ranking ladder") void loadGlobalLadder();
   panel.scrollTop = 0;
 }
+// Space spins the wheel when no dialog or text field has the keyboard.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== " " || panel.open || e.repeat) return;
+  const t = e.target as HTMLElement;
+  if (t.closest("input, textarea, select, button, [contenteditable]")) return;
+  const spinButton = app.querySelector<HTMLButtonElement>("[data-act=spin]:not(:disabled)");
+  if (!spinButton) return;
+  e.preventDefault();
+  spinButton.click();
+});
 function close() {
   panel.close();
   screen = "";
   drawer = false;
+}
+async function revealModifiers(items: ReturnType<typeof wheel>, rotor: SVGGElement, rotation: number) {
+  const adjustment = lastAdjustment();
+  if (!s.lastRank || !adjustment.changes.length) return;
+  const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  let wedges = spans(items);
+  const bounded = (value: number) => Math.max(1, Math.min(15,value));
+  // A training wheel excludes lower rolls, but a penalty may still reach those ranks.
+  if (adjustment.changes.some(c => !items.some(item => +item.name === bounded(c.value)))) {
+    const scale = originChoices(s.lastStage, s.rolls);
+    wedges = spans(scale);
+    const base = wedges[s.lastRank - 1];
+    rotation = landing(base.start, base.end);
+    rotor.closest("svg")!.outerHTML = dial(scale, rotation);
+    rotor = document.querySelector<SVGGElement>("#rotor")!;
+    rotor.getBoundingClientRect();
+  }
+  const mid = (value: number) => {
+    const wedge = wedges.find(w => +w.item.name === bounded(value))!;
+    return (wedge.start + wedge.end) / 2;
+  };
+  let previous = adjustment.base;
+  const status = document.createElement("div");
+  status.className = "modifier-reveal";
+  status.setAttribute("role","status");
+  rotor.closest(".instrument")!.append(status);
+  const display = (source: string, value: number) => {
+    status.innerHTML = '<small>' + esc(source) + '</small><strong class="rank-' + rankTier(value) + '">' + esc(rankTitle(s.lastStage,value)) +
+      ' · ' + value + '</strong>';
+  };
+  display("Original roll", previous);
+  if (!prefs.reduced) await pause(850);
+  for (const change of adjustment.changes) {
+    const label = change.source + " " + signed(change.amount) + " " + s.lastStage;
+    display(label, previous);
+    while (previous !== change.value) {
+      const next = previous + Math.sign(change.value - previous);
+      rotation += mid(previous) - mid(next);
+      rotor.style.transition = prefs.reduced ? "none" : "transform 240ms ease-in-out";
+      rotor.style.transform = "rotate(" + rotation + "deg)";
+      display(label, next);
+      previous = next;
+      if (!prefs.reduced) await pause(290);
+    }
+    if (!prefs.reduced) await pause(420);
+  }
+  status.remove();
 }
 async function spin() {
   if (busy || broken) return;
@@ -897,7 +1210,10 @@ async function spin() {
   const rotation = prev + 1080 + ((target - (prev % 360) + 360) % 360);
   const duration = prefs.reduced ? 0 : prefs.duration;
   try {
-    resolve(s, chosen.item.name);
+    const phaseBefore = s.phase,
+      wasCreating = phaseBefore === "creation";
+    const description = resolve(s, chosen.item.name);
+    lastRarity = chosen.item.rarity;
     s.angle = target;
     persist();
     const rotor = document.querySelector<SVGGElement>("#rotor")!;
@@ -919,7 +1235,22 @@ async function spin() {
       tone(880, 0.7);
       tone(1108, 0.9);
     }
-    show("Wheel result");
+    // Hold on the landed wedge so the player sees where the pointer stopped.
+    const won = rotor.children[items.indexOf(chosen.item)];
+    won?.classList.add("won");
+    rotor.classList.add("landed");
+    if (!prefs.reduced) await new Promise((r) => setTimeout(r, 750));
+    won?.classList.remove("won");
+    rotor.classList.remove("landed");
+    await revealModifiers(items, rotor, rotation);
+    show(
+      wasCreating && s.phase !== "creation"
+        ? "Your hero"
+        : phaseBefore !== "fight" && s.phase === "fight"
+          ? isBoss(s.foe) ? "A guardian blocks the road" : "A foe appears"
+          : "Wheel result",
+      description,
+    );
   } finally {
     busy = false;
     document.body.classList.remove("spinning");
@@ -930,6 +1261,8 @@ let targetSlot = 1,
 async function act(a: string) {
   if (busy) return;
   const [cmd, arg] = a.split(":");
+  let feedback: AdventureNotice | void = undefined;
+  let shortMessage = "";
   if (cmd === "share") {
     const url =
       location.hostname === "localhost" || location.hostname === "127.0.0.1"
@@ -947,10 +1280,20 @@ async function act(a: string) {
     }
     return;
   }
-  if (cmd === "rank") {
-    register(s);
+  if (cmd === "ladder-refresh" || cmd === "ladder-next" || cmd === "ladder-prev") {
+    ladderPage=Math.max(0,ladderPage+(cmd==="ladder-next"?1:cmd==="ladder-prev"?-1:0));
     show("Ranking ladder");
-    flash("Character snapshot saved.");
+    return;
+  }
+  if (cmd === "rank" || cmd === "publish-snapshot") {
+    const entry=cmd==="rank" ? s : rankings().find(e=>e.characterId===arg);
+    if (!entry) throw Error("Snapshot unavailable.");
+    if (cmd==="rank") await lock("ladder", () => register(entry));
+    try { await publishCharacter(entry); }
+    catch { show("Ranking ladder"); flash("Saved on this device. Reconnect and publish the snapshot to enter the global standings."); return; }
+    ladderPage=0;
+    show("Ranking ladder");
+    flash("Character inducted into the global leaderboard.");
     return;
   }
   if (cmd === "spin") {
@@ -967,6 +1310,14 @@ async function act(a: string) {
     render();
     return;
   }
+  if (cmd === "confirm-yes") {
+    const pending = pendingConfirm;
+    pendingConfirm = null;
+    if (!pending) return;
+    screen = pending.back;
+    await pending.run();
+    return;
+  }
   if (cmd === "menu") {
     drawer = !drawer;
     render();
@@ -979,15 +1330,16 @@ async function act(a: string) {
     return;
   }
   if (cmd === "restart") {
-    if (
-      !confirm(
-        "Replace this chronicle with a new character? Export it first to keep a copy.",
-      )
-    )
-      return;
-    targetSlot = slot;
-    replacing = true;
-    show("New character");
+    askFirst(
+      "This erases " + s.name + " (level " + s.level + ") from slot " + slot +
+        ". Export the save first if you want to keep a copy.",
+      "Erase and start over",
+      () => {
+        targetSlot = slot;
+        replacing = true;
+        show("New character");
+      },
+    );
     return;
   }
   if (cmd === "slot") {
@@ -1001,10 +1353,11 @@ async function act(a: string) {
     slot = targetSlot;
     s = other;
     broken = false;
+    rememberSlot();
     localStorage.setItem("fate-slot", arg);
     close();
     render();
-    await pullCloud();
+    void refreshCloud();
     return;
   }
   if (cmd === "create") {
@@ -1042,22 +1395,30 @@ async function act(a: string) {
       arg === "create"
         ? newCode()
         : panel.querySelector<HTMLInputElement>("#code")!.value.trim();
-    if (arg === "load" && !confirm("Replace this slot with its cloud copy?"))
-      return;
-    const record =
-      arg === "create"
-        ? await remote(code, slot, s, 0)
-        : await remote(code, slot);
-    if (!record) throw Error("No cloud save found for this code and slot.");
-    s = record.state;
-    broken = false;
-    save(slot, s);
-    localStorage.setItem(k, code);
-    localStorage.setItem(r, String(record.revision));
-    localStorage.removeItem("cloud-dirty-" + slot);
-    show(screen);
-    render();
-    flash("Cloud slot linked. Keep the private sync code safe.");
+    const link = async () => {
+      const record =
+        arg === "create"
+          ? await remote(code, slot, s, 0)
+          : await remote(code, slot);
+      if (!record) throw Error("No cloud save found for this code and slot.");
+      s = record.state;
+      broken = false;
+      save(slot, s);
+      rememberSlot();
+      localStorage.setItem(k, code);
+      localStorage.setItem(r, String(record.revision));
+      localStorage.removeItem("cloud-dirty-" + slot);
+      show(screen);
+      render();
+      flash("Cloud slot linked. Keep the private sync code safe.");
+    };
+    if (arg === "load")
+      askFirst(
+        "Replace " + s.name + " in slot " + slot + " with the cloud copy?",
+        "Replace with cloud copy",
+        link,
+      );
+    else await link();
     return;
   } else if (broken)
     throw Error("Recover this slot by importing a valid save.");
@@ -1065,23 +1426,44 @@ async function act(a: string) {
     s.route = arg as Route;
     close();
   } else if (cmd === "fight") {
-    fight(s, arg);
+    feedback = fight(s, arg);
+    if (!feedback && arg === "dodge") shortMessage = s.log.find(line => line.startsWith("Dodge check ")) || "";
     tone(176, 0.05);
     tone(s.phase === "fight" ? 135 : 570, 0.24);
   } else if (cmd === "choice") {
-    choose(s, arg);
-  } else if (["equip", "sell", "upgrade", "craft", "enchant"].includes(cmd)) {
+    feedback = choose(s, arg);
+  } else if (cmd === "bulk-confirm" && screen === "Review sale") {
+    bulkSell(s,[...selectedSales]);
+    selectedSales.clear();
+    screen = "Inventory";
+  } else if (cmd === "wield") {
+    equipOwnedWeapon(s,arg);
+  } else if (cmd === "sell" && confirmRelicSale(arg)) {
+    show("Sell relic?",arg);
+    return;
+  } else if (cmd === "confirm-sale" && screen === "Sell relic?") {
+    manage(s,"sell",arg);
+    screen = "Inventory";
+  } else if (["equip", "sell-weapon", "sell", "upgrade", "craft", "enchant"].includes(cmd)) {
     manage(s, cmd, arg);
   } else if (cmd === "train") {
     train(s, arg);
+  } else if (cmd === "difficulty") {
+    changeDifficulty(s,arg);
+  } else if (cmd === "continue-journey") {
+    continueJourney(s);
   } else if (cmd === "prestige") {
-    if (s.phase !== "ending") return;
-    s = fresh(s.name, true, s.prestige + 1);
+    if (s.phase !== "ending" && !(s.campaignWon && s.phase === "road")) return;
+    if (screen) close();
+    s = fresh(s.name, true, s.prestige + 1,s.difficulty);
   } else if (cmd === "manual") flash("Adventure saved in slot " + slot + ".");
   else return;
   persist();
   render();
-  if (screen) show(screen);
+  if (feedback?.brief) flash(feedback.title + ". " + feedback.detail);
+  else if (feedback) show(feedback.title,feedback.detail,cmd === "fight");
+  else if (screen) show(screen);
+  else if (shortMessage) flash(shortMessage);
   if (cmd === "fight" && !prefs.reduced)
     document.querySelector(".roll")?.animate(
       [
@@ -1092,26 +1474,49 @@ async function act(a: string) {
     );
 }
 document.addEventListener("click", (e) => {
+  const sector = (e.target as Element).closest("#rotor .slice");
+  if (sector && !busy) {
+    const caption = sector.querySelector("title")!.textContent!;
+    const index = Array.from(sector.parentElement!.children).indexOf(sector);
+    const detail = wheel(s)[index]?.detail;
+    flash(detail ? caption + " · " + detail : caption);
+    return;
+  }
   const button = (e.target as Element).closest<HTMLElement>("[data-act]");
   if (!button || busy) return;
   const action = button.dataset.act!;
-  if (action.startsWith("cloud:")) {
-    const task = act(action);
-    busy = true;
-    void task
-      .catch((e) => flash(e.message))
-      .finally(() => {
-        busy = false;
-      });
-  } else void act(action).catch((e) => flash(e.message));
+  if (acting) return;
+  const cmd = action.split(":")[0];
+  if (["open", "close", "menu", "mute", "share", "export", "restart"].includes(cmd)) {
+    void act(action).catch((e) => flash(problem(e)));
+    return;
+  }
+  const target = cmd === "create" ? targetSlot : cmd === "slot" ? Number(action.split(":")[1]) : slot;
+  acting = true;
+  app.setAttribute("aria-busy", "true");
+  void lock("slot-" + target, async () => {
+    if (target === slot && cmd !== "slot") checkSnapshot();
+    await act(action);
+  }).catch((e) => flash(problem(e))).finally(() => { acting = false; app.removeAttribute("aria-busy"); });
 });
 panel.addEventListener("close", () => {
   screen = "";
+  pendingConfirm = null;
   render();
+  // The button that opened the dialog was re-rendered, so hand focus to the next action.
+  if (document.activeElement === document.body)
+    app.querySelector<HTMLElement>(".actions button:not(:disabled), [data-act=spin]")?.focus();
 });
 document.addEventListener("change", async (e) => {
   const el = e.target as HTMLInputElement;
   try {
+    if (screen === "Bulk sell" && el.dataset.sale) {
+      if (el.checked) selectedSales.add(el.dataset.sale);
+      else selectedSales.delete(el.dataset.sale);
+      panel.querySelector("#sale-total")!.textContent = saleTotal();
+      panel.querySelector<HTMLButtonElement>('[data-act="open:Review sale"]')!.disabled = !selectedSales.size;
+      return;
+    }
     if (el.id === "wheel-list") {
       catalogIndex = Number(el.value);
       show("Wheel library");
@@ -1127,51 +1532,85 @@ document.addEventListener("change", async (e) => {
     }
     if (el.id === "import" && el.files?.[0]) {
       if (el.files[0].size > 60000) throw Error("Save file too large.");
-      const next = validate(JSON.parse(await el.files[0].text()));
-      if (!confirm("Replace the current slot with this imported chronicle?"))
-        return;
-      s = next;
-      broken = false;
-      persist();
-      close();
-      render();
-      flash("Save imported.");
+      if (acting || busy) return;
+      const file = el.files[0];
+      acting = true;
+      try {
+        await lock("slot-" + slot, async () => {
+          const next = validate(JSON.parse(await file.text()));
+          checkSnapshot();
+          askFirst(
+            "Replace " + (broken ? "the damaged save" : s.name) + " in slot " + slot +
+              " with the imported " + next.name + " (level " + next.level + ")?",
+            "Replace with import",
+            () => {
+              s = next;
+              broken = false;
+              persist();
+              close();
+              render();
+              flash("Save imported.");
+            },
+          );
+        });
+      } finally {
+        acting = false;
+      }
     }
   } catch (e) {
-    flash(String(e));
+    flash(problem(e));
   }
 });
-render();
-if (new URLSearchParams(location.search).get("view") === "race") {
-  if (broken || !s.origin || s.phase !== "creation" || s.rolls.length) {
-    const empty = [1, 2, 3].find(
-      (id) => localStorage.getItem(key(id)) === null,
-    );
-    if (empty) {
-      targetSlot = empty;
-      replacing = false;
-      show("New character");
-    } else {
-      show("Save slots");
-      flash(
-        "All three slots are occupied. Choose a chronicle to continue or export.",
-      );
-    }
-  }
-  const cleanUrl = new URL(location.href);
-  cleanUrl.searchParams.delete("view");
-  history.replaceState(null, "", cleanUrl);
+async function refreshCloud() {
+  const id = slot;
+  if (!localStorage.getItem("sync-code-" + id)) return;
+  await lock("slot-" + id, async () => {
+    if (slot !== id) return;
+    checkSnapshot();
+    await pullCloud();
+  }).catch((e) => flash(problem(e)));
 }
-document.addEventListener("pointerdown", ambient, { once: true });
-void pullCloud().catch((e) => flash(e.message));
-window.addEventListener(
-  "online",
-  () => void pullCloud().catch((e) => flash(e.message)),
-);
-if ("serviceWorker" in navigator && import.meta.env.PROD)
-  void navigator.serviceWorker
-    .register("./sw.js", { updateViaCache: "none" })
-    .then((registration) => {
-      if (navigator.onLine && registration.active) return registration.update();
-    })
-    .catch((e) => flash("Offline cache unavailable: " + e.message));
+async function start() {
+  await lock("slot-" + slot, () => {
+    try {
+      const loaded = read(slot);
+      s = loaded ?? fresh();
+      if (!loaded) save(slot, s);
+      rememberSlot();
+    } catch (e) {
+      broken = true;
+      flash(problem(e));
+    }
+    snapshot = localStorage.getItem(key(slot));
+  });
+
+  render();
+  if (new URLSearchParams(location.search).get("view") === "race") {
+    if (broken || !s.origin || s.phase !== "creation" || s.rolls.length) {
+      const empty = [1, 2, 3].find(
+        (id) => localStorage.getItem(key(id)) === null,
+      );
+      if (empty) {
+        targetSlot = empty;
+        replacing = false;
+        show("New character");
+      } else {
+        show("Save slots");
+        flash(
+          "All three slots are occupied. Choose a chronicle to continue or export.",
+        );
+      }
+    }
+    const cleanUrl = new URL(location.href);
+    cleanUrl.searchParams.delete("view");
+    history.replaceState(null, "", cleanUrl);
+  }
+  document.addEventListener("pointerdown", ambient, { once: true });
+  void refreshCloud();
+  window.addEventListener("online", refreshCloud);
+  if ("serviceWorker" in navigator && import.meta.env.PROD)
+    void watchUpdates().catch((e) => flash("Offline cache unavailable: " + e.message));
+}
+void start().catch((error) => {
+  app.textContent = window.isSecureContext ? String(error) : "Open the HTTPS game link to play and save securely.";
+});

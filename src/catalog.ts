@@ -1,3 +1,5 @@
+import { evolutionWheel, lineages } from "./evolution.ts";
+import { prizeTables, prizeWheel, activityWheel, type Prize } from "./adventure.ts";
 import { originChoices } from "./origin.ts";
 import { regions, relics, stages, type Outcome } from "./content.ts";
 import { fresh, wheel } from "./engine.ts";
@@ -21,6 +23,7 @@ export function catalog() {
     "Combat mastery",
     "Weapon",
     "Weapon type",
+    "Weapon mastery",
     "Fist mastery",
   ])
     add(
@@ -33,12 +36,18 @@ export function catalog() {
     );
   const s = fresh("Reference", false);
   s.luck = 0;
+  add("Adventure","Training attributes",activityWheel({...s,activity:"Training"}));
+  add("Adventure","Training rank · Strength",originChoices("Strength"));
+  add("Adventure","Armory weapons",originChoices("Weapon type"));
+  add("Adventure","Weapon mastery",originChoices("Weapon mastery"));
+  for (const source of Object.keys(prizeTables) as Prize[]) add("Adventure",source + " prizes",prizeWheel(source));
   add("Adventure", "Exploration", wheel(s));
   add(
     "Adventure",
     "Exploration · five bosses defeated",
     wheel({ ...s, bossesDefeated: 5 }),
   );
+  add("Adventure","Final Boss rematch", wheel({...s,campaignWon:true,rematchGoal:10,rematchFights:10}));
   add("Adventure", "Treasure", wheel({ ...s, phase: "loot" }));
   add(
     "Adventure",
@@ -58,6 +67,7 @@ export function catalog() {
     );
   });
   for (const name of threadNames) add("Adventure", name, threadWheel(name));
+  for (const race of Object.keys(lineages)) add("Evolution",race + " evolution",evolutionWheel(race));
   stages.forEach(([name], stage) => {
     const reference = { ...s, phase: "creation" as const, stage, prestige: 1 };
     add("Legacy character creation", name, wheel(reference));

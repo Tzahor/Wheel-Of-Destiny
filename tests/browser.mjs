@@ -1,4 +1,6 @@
+import { fresh, resolve } from "../src/engine.ts";
 import { chromium, firefox, webkit } from "playwright-core";
+import { reviewSessions } from "./session-review.mjs";
 import { verifyCacheUpgrade } from "./cache-upgrade.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -16,6 +18,20 @@ const port = Number(process.env.QA_PORT || 4381),
     },
     stdio: ["ignore", "pipe", "inherit"],
   });
+async function assertPhoneLayout(page) {
+  await page.locator("#dial").waitFor();
+  const layout = await page.evaluate(() => ({
+    theme: getComputedStyle(document.documentElement).getPropertyValue("--bg").trim(),
+    sidebar: getComputedStyle(document.querySelector(".sidebar")).visibility,
+    width: document.documentElement.scrollWidth,
+    viewport: innerWidth,
+    dial: document.querySelector("#dial").getBoundingClientRect().width,
+  }));
+  assert.equal(layout.theme,"#101412");
+  assert.equal(layout.sidebar,"hidden");
+  assert.ok(layout.width <= layout.viewport);
+  assert.ok(layout.dial >= layout.viewport * 0.65 && layout.dial <= layout.viewport);
+}
 let browser;
 const errors = [];
 try {
@@ -41,11 +57,13 @@ try {
     if (msg.type() === "error") errors.push(msg.text());
   });
   await p.goto(url);
-  const click = (a, page = p) =>
-    page
+  const click = async (a, page = p) => {
+    await page
       .locator('[data-act="' + a + '"]:visible')
       .first()
       .click();
+    await page.locator('#app[aria-busy="true"]').waitFor({ state: "hidden" });
+  };
   const state = (page = p) =>
     page.evaluate(() =>
       JSON.parse(
@@ -102,7 +120,9 @@ try {
     }),
     m = await mobile.newPage();
   m.on("pageerror", (e) => errors.push(e.message));
+  await mobile.route("**/*.css",route => route.abort());
   await m.goto(url);
+  await assertPhoneLayout(m);
   await m.screenshot({ path: "qa/mobile.png", fullPage: true });
   assert.ok(
     await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
@@ -110,8 +130,9 @@ try {
   await click("menu", m);
   await click("open:Save slots", m);
   await m.locator("#code").fill(code);
-  m.once("dialog", (d) => d.accept());
   await click("cloud:load", m);
+  await m.getByRole("heading", { name: "Are you sure?" }).waitFor();
+  await click("confirm-yes", m);
   await m.waitForFunction(
     () => JSON.parse(localStorage.getItem("fatebound-v1-1")).spins === 1,
   );
@@ -130,12 +151,32 @@ try {
   await click("open:Ranking ladder", m);
   await click("rank", m);
   assert.match(await m.locator("dialog").innerText(), /Lark/);
+  await m.locator("#global-standings").getByText(/Lark/).waitFor();
+  const observer=await browser.newPage();
+  await observer.goto(url);
+  await click("open:Ranking ladder",observer);
+  await observer.locator("#global-standings").getByText(/Lark/).waitFor();
+  const standings=await (await observer.request.get(url+"/api/ladder")).json();
+  assert.deepEqual(Object.keys(standings.entries[0]).sort(),["level","name","race","score","wins"]);
+  await click("rank",m);
+  await click("ladder-refresh",observer);
+  await observer.locator("#global-standings").getByText(/Lark/).waitFor();
+  assert.equal(await observer.locator("#global-standings details").count(),1);
+  await observer.close();
   await click("close", m);
   await m.evaluate(() => navigator.serviceWorker.ready);
   await m.reload();
   await m.waitForFunction(() => !!navigator.serviceWorker.controller);
   await mobile.setOffline(true);
   await m.reload();
+  await assertPhoneLayout(m);
+  await click("menu",m);
+  await click("open:Changelog",m);
+  assert.match(await m.locator(".release-notes[open] summary").innerText(),/Version 21/);
+  const oldest=m.locator(".release-notes").filter({hasText:"Version 14"});
+  await oldest.locator("summary").click();
+  assert.match(await oldest.locator("ul").innerText(),/confirmation/);
+  await click("close",m);
   await m.locator("#dial").waitFor();
   await click("spin", m);
   await click("close", m);
@@ -149,9 +190,19 @@ try {
     body: JSON.stringify({ state: first.state, revision: 0 }),
   });
   assert.equal(conflict.status, 409);
+  const saveEndpoint = url + "/api/saves/1";
+  assert.equal((await fetch(saveEndpoint)).status, 401);
+  const independentCode = (await import("node:crypto")).randomBytes(24).toString("hex");
+  const privateHeaders = { Authorization: "Bearer " + independentCode };
+  assert.equal((await fetch(saveEndpoint, {headers: privateHeaders})).status, 404);
+  const secondCharacter = {...first.state, name: "Second traveller"};
+  assert.equal((await fetch(saveEndpoint, {method:"PUT", headers: privateHeaders,
+    body: JSON.stringify({revision:0, state:secondCharacter})})).status, 200);
+  const original = await fetch(saveEndpoint, {headers:{Authorization:"Bearer " + code}}).then(r => r.json());
+  assert.deepEqual(original, first);
   for (const [engineName, engine, width] of [
     ["Firefox", firefox, 1024],
-    ["WebKit", webkit, 768],
+    ["WebKit", webkit, 393],
   ]) {
     const other = await engine.launch({ timeout: 15000 });
     try {
@@ -160,7 +211,9 @@ try {
         reducedMotion: "reduce",
       });
       page.on("pageerror", (e) => errors.push(e.message));
+      if (engine === webkit) await page.route("**/*.css",route => route.abort());
       await page.goto(url);
+      if (engine === webkit) await assertPhoneLayout(page);
       await page.locator("#dial").waitFor();
       assert.ok(
         await page.evaluate(
@@ -180,8 +233,178 @@ try {
       await other.close();
     }
   }
+  const animated = await browser.newPage({ reducedMotion:"no-preference" });
+  await animated.addInitScript(() => localStorage.setItem("fate-settings", JSON.stringify({duration:0.3, reduced:false, mute:true})));
+  await animated.goto(url);
+  const roll = async probability => {
+    await animated.evaluate(n => Math.random = () => n, probability);
+    await click("spin",animated);
+  };
+  const advance = async probability => { await roll(probability); await click("close",animated); };
+  await advance(0.15); // Dragon
+  await advance(0); await advance(0);
+  await roll(0.195); // Heavy wings
+  assert.match(await animated.locator("#panel").innerText(),/Subtract 2 from your Speed roll/);
+  await click("close",animated);
+  await animated.evaluate(() => Math.random = () => 0);
+  await animated.locator('[data-act="spin"]').click();
+  await animated.locator(".modifier-reveal").filter({hasText:"Original roll"}).waitFor();
+  await animated.locator(".modifier-reveal").filter({hasText:"Dragon +3 Strength"}).waitFor();
+  await animated.getByRole("heading",{name:"Sturdy",exact:true}).waitFor();
+  assert.equal(await animated.locator("#panel .rank-meter i.lit").count(),4);
+  await click("close",animated);
+  await advance(0); // Intelligence
+  await roll(0); // Speed
+  assert.match(await animated.locator("#panel .rank-breakdown").innerText(),/Rolled 1.*Dragon \+1.*Heavy wings -2.*0/);
+  await click("close",animated);
+  await animated.reload();
+  await click("open:Character",animated);
+  assert.match(await animated.locator("#panel").innerText(),/Your wings weigh you down/);
+  await animated.close();
+  const adventure = await browser.newPage({reducedMotion:"reduce"});
+  const enter = async (changes, rng) => {
+    await adventure.goto(url);
+    await adventure.evaluate(save => localStorage.setItem("fatebound-v1-1",JSON.stringify(save)), {...fresh("Scout",false),...changes});
+    await adventure.reload();
+    await adventure.evaluate(n => Math.random = () => n,rng);
+  };
+  await enter({bag:["Vesper charm","Roadwarden ring"],affixes:["Keen","Warded"],equipped:"Vesper charm",
+    reserveWeapons:[{name:"Star wand",mastery:4}]},0);
+  await click("open:Inventory",adventure);
+  await click("sell:Vesper charm",adventure);
+  assert.match(await adventure.locator("#panel").innerText(),/Epic.*14 gold/);
+  await adventure.getByRole("button",{name:"Keep relic",exact:true}).click();
+  assert.equal((await state(adventure)).gold,25);
+  await click("sell:Vesper charm",adventure);await click("confirm-sale:Vesper charm",adventure);
+  await click("sell:Roadwarden ring",adventure);
+  await click("sell-weapon:Star wand",adventure);
+  await adventure.reload();
+  assert.equal((await state(adventure)).gold,57);
+  assert.equal((await state(adventure)).reserveWeapons.length,0);
+  await enter({phase:"ending",campaignWon:true,bossesDefeated:5},0);
+  const victor=(await state(adventure)).characterId;
+  await click("continue-journey",adventure);
+  await adventure.reload();
+  assert.equal((await state(adventure)).characterId,victor);
+  assert.equal((await state(adventure)).phase,"road");
+  await click("open:Achievements",adventure);
+  assert.match(await adventure.locator(".row").filter({hasText:"Beacon bearer"}).innerText(),/Earned/);
+  await enter({bag:["Vesper charm"],affixes:["Keen"],equipped:"Vesper charm",
+    reserveWeapons:[{name:"Star wand",mastery:4}]},0);
+  await click("open:Inventory",adventure);
+  await click("open:Bulk sell",adventure);
+  await adventure.locator('[data-sale="Vesper charm"]').check();
+  await adventure.locator('[data-sale="Star wand"]').check();
+  await click("open:Review sale",adventure);
+  assert.match(await adventure.locator("#panel").innerText(),/Epic relic.*Equipped/s);
+  assert.match(await adventure.locator("#sale-total").innerText(),/2 selected.*27 gold/);
+  await click("open:Bulk sell",adventure);
+  assert.equal(await adventure.locator("[data-sale]:checked").count(),2);
+  assert.equal((await state(adventure)).gold,25);
+  await click("open:Review sale",adventure);
+  await click("bulk-confirm",adventure);
+  await adventure.reload();
+  assert.equal((await state(adventure)).gold,52);
+  assert.equal((await state(adventure)).bag.length,0);
+  await enter({phase:"enemy"},.999);
+  assert.equal(await adventure.locator("#dial .slice").count(),6);
+  await click("spin",adventure);
+  assert.match(await adventure.locator("#panel").innerText(),/Nullweave Stalker.*Vulnerable to physical/s);
+  await click("close",adventure);
+  assert.match(await adventure.locator(".encounter").innerText(),/Resists magic/);
+  await enter({phase:"fight",foe:"Ironroot Colossus",enemyHp:100,enemyMax:100},.5);
+  await adventure.setViewportSize({width:390,height:760});
+  assert.deepEqual(await adventure.locator(".damage-tile b").allTextContents(),["—","—"]);
+  await click("fight:strike",adventure);
+  const exchange = await state(adventure);
+  const exchangeText = [String(100-exchange.enemyHp),String(32-exchange.hp)];
+  assert.deepEqual(await adventure.locator(".damage-tile b").allTextContents(),exchangeText);
+  await adventure.reload();
+  assert.deepEqual(await adventure.locator(".damage-tile b").allTextContents(),exchangeText);
+  assert.ok(await adventure.locator(".exchange").evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+  await adventure.setViewportSize({width:1280,height:720});
+  const dragon = fresh();
+  for (const choice of ["Dragon","Ordinary fate","0","None","1","1","1","1","1","No","1","Evolve"])
+    resolve(dragon,choice);
+  await enter(dragon,.999);
+  await adventure.getByRole("heading",{name:"Dragon Evolution Wheel"}).waitFor();
+  await click("spin",adventure);
+  assert.match(await adventure.locator("#panel").innerText(),/Ancient Dragon/);
+  assert.match(await adventure.locator("#panel").innerText(),/Legendary Dragon evolution.*\+5 Power/);
+  await adventure.reload();
+  assert.ok(!(await adventure.locator("#dial .slice title").allTextContents()).some(t => t.startsWith("Evolve")));
+  await click("open:Character",adventure);
+  assert.match(await adventure.locator("#panel").innerText(),/Ancient Dragon/);
+  await enter({...fresh(),rolls:["Human","Ordinary fate","0","None","1","1","1","1","1","Yes"]},0);
+  await click("spin",adventure);
+  await adventure.getByRole("img",{name:"Iron glaive",exact:true}).waitFor();
+  await click("close",adventure);
+  await adventure.reload();
+  await adventure.getByRole("heading",{name:/Iron glaive mastery wheel/i}).waitFor();
+  await adventure.evaluate(()=>Math.random=()=>.999);
+  await click("spin",adventure);
+  assert.equal((await state(adventure)).weaponMastery,15);
+  assert.equal((await state(adventure)).phase,"road");
+  await enter({phase:"activity",activity:"Armory",prizes:["Battle"]},0);
+  await click("spin",adventure);
+  await adventure.getByRole("img",{name:"Iron glaive",exact:true}).waitFor();
+  await click("close",adventure);
+  await adventure.evaluate(() => Math.random = () => .999);
+  await click("spin",adventure);
+  assert.match(await adventure.locator("#panel .rank-label").innerText(),/mythic/i);
+  assert.equal(await adventure.locator(".reveal h2").evaluate(el => getComputedStyle(el).color),"rgb(255, 133, 135)");
+  assert.match(await adventure.locator("#panel").innerText(),/Each weapon keeps its own mastery/);
+  await click("close",adventure);
+  await enter({gold:60,shards:8},0);
+  await click("open:Inventory",adventure);
+  const strikeDamage = () => adventure.locator("#panel .row").filter({hasText:"Strike damage"}).innerText();
+  const lowDamage = async () => Number((await strikeDamage()).match(/(\d+)–/)[1]);
+  const baseDamage = await lowDamage();
+  await click("upgrade",adventure);
+  assert.equal(await lowDamage(),baseDamage + 1);
+  await click("enchant",adventure);
+  assert.equal(await lowDamage(),baseDamage + 4);
+  for (const [rng, heading] of [[0,"Failed to open vault"],[0.99,"Vault opened"]]) {
+    await enter({phase:"choice",event:"Discovery"},rng);
+    await click("choice:search",adventure);
+    await adventure.getByRole("heading",{name:heading,exact:true}).waitFor();
+    assert.match(await adventure.locator("#panel").innerText(),/against 10/);
+    await click("close",adventure);
+  }
+  await enter({phase:"thread",event:"Blessing"},0);
+  await click("spin",adventure);
+  assert.match(await adventure.locator("#panel").innerText(),/1 permanent ward/);
+  await click("close",adventure);
+  await enter({phase:"loot",bag:["Roadwarden ring","Briar amulet","Moonsteel edge","Vesper charm"],affixes:Array(4).fill("Keen")},0);
+  await click("spin",adventure);
+  assert.match(await adventure.locator("#panel").innerText(),/Legendary relic.*5 base damage.*Keen.*Equip at level 2/);
+  await click("close",adventure);
+  await adventure.reload();
+  await click("open:Inventory",adventure);
+  assert.match(await adventure.locator("#panel").innerText(),/Legendary relic.*5 base damage.*Keen/);
+  await enter({phase:"choice",event:"Encounter",gold:42,reserveWeapons:[{name:"Star wand",mastery:6}],weaponMastery:3},0);
+  assert.match(await adventure.locator(".money").innerText(),/Gold 42/);
+  await click("choice:trade",adventure);
+  assert.match(await adventure.locator(".money").innerText(),/Gold 36/);
+  await click("open:Inventory",adventure);
+  await click("wield:Star wand",adventure);
+  assert.equal((await state(adventure)).weaponMastery,6);
+  await adventure.reload(); await click("open:Inventory",adventure);
+  assert.match(await adventure.locator('#panel .row').filter({hasText:"Star wand"}).first().innerText(),/6\/15/);
+  await click("wield:Ash bow",adventure);
+  assert.equal((await state(adventure)).weaponMastery,3);
+  await enter({ ...fresh(), rolls:["Human","Ordinary fate","1"] },0.525);
+  await click("spin",adventure);
+  assert.match(await adventure.locator("#panel").innerText(),/Wellspring/);
+  assert.match(await adventure.locator("#panel").innerText(),/5 mana after paying the cast cost/);
+  await adventure.close();
   const campaign = await browser.newPage({ reducedMotion: "reduce" });
   await campaign.goto(url);
+  await campaign.locator('header [data-act="open:Settings"]').click();
+  await click("difficulty:Brutal",campaign);
+  assert.equal((await state(campaign)).difficulty,"Brutal");
+  await click("difficulty:Easy",campaign);
+  await click("close",campaign);
   campaign.on("pageerror", (e) => errors.push(e.message));
   async function turn() {
     await click("spin", campaign);
@@ -202,6 +425,23 @@ try {
     .getByRole("heading", { name: "Ember lance control Wheel" })
     .waitFor();
   while ((await state(campaign)).phase === "creation") await turn();
+  // The last adventure wedge is Train. Practice strength, then verify the
+  // higher floor and struck-through ranks on the next visit after a reload.
+  await campaign.evaluate(() => (Math.random = () => 0.999));
+  await turn();
+  await campaign.evaluate(() => (Math.random = () => 0));
+  await turn();
+  await campaign.evaluate(() => (Math.random = () => 0.999));
+  await click("spin", campaign);
+  assert.equal(await campaign.locator("#panel .rank-meter i.lit").count(),15);
+  await click("close",campaign);
+  await turn();
+  await campaign.evaluate(() => (Math.random = () => 0));
+  await turn();
+  await campaign.reload();
+  assert.equal(await campaign.locator(".training-track del").count(),14);
+  assert.equal(await campaign.locator("path.wedge").count(),1);
+  await turn();
   await click("open:Travel stance", campaign);
   await click("route:Bold", campaign);
   for (let chapter = 0; chapter < 5; chapter++) {
@@ -214,25 +454,49 @@ try {
     await campaign.evaluate(() => (Math.random = () => 0.99));
     while ((await state(campaign)).phase === "fight")
       await click("fight:strike", campaign);
+    await campaign.getByRole("heading",{name:/^You defeated /}).waitFor();
+    await click("close",campaign);
+    while ((await state(campaign)).phase === "activity") await turn();
     while ((await state(campaign)).phase === "thread") await turn();
   }
   assert.equal((await state(campaign)).bossesDefeated, 5);
+  // Prepare for the Sovereign using the rewards earned on this journey.
+  await click("open:Skill tree",campaign);
+  while ((await state(campaign)).skill) await click("train:wards",campaign);
+  await click("close",campaign);
+  await click("open:Inventory",campaign);
+  await click("enchant",campaign);
+  await click("upgrade",campaign);
+  await click("close",campaign);
   await campaign.evaluate(() => (Math.random = () => 0.99));
   await turn();
   assert.equal((await state(campaign)).foe, "Sovereign of Ash");
   while ((await state(campaign)).phase === "fight")
     await click("fight:strike", campaign);
+  await campaign.getByRole("heading",{name:"You defeated Sovereign of Ash"}).waitFor();
+  await click("close",campaign);
+  while ((await state(campaign)).phase === "activity") await turn();
   assert.equal((await state(campaign)).phase, "ending");
   await campaign.getByRole("heading", { name: "The beacon burns" }).waitFor();
+  await click("open:Ranking ladder",campaign);
+  await click("rank",campaign);
+  const winnerView=await browser.newPage();
+  await winnerView.goto(url);await click("open:Ranking ladder",winnerView);
+  const portrait=winnerView.locator("#global-standings .champion-thumb").first();
+  await portrait.waitFor();
+  assert.equal(await portrait.evaluate(async img=>{await img.decode();return img.naturalWidth;}),224);
+  await winnerView.close();await click("close",campaign);
   await click("prestige", campaign);
   assert.equal((await state(campaign)).prestige, 1);
   const interrupted = await browser.newPage();
   await interrupted.goto(url);
+  await interrupted.locator('[data-act="spin"]').waitFor();
   await interrupted.evaluate(() => {
     const spin = document.querySelector('[data-act="spin"]');
     spin.click();
     spin.click();
   });
+  await interrupted.waitForFunction(() => document.body.classList.contains("spinning"));
   await interrupted.reload();
   assert.equal((await state(interrupted)).spins, 1);
   await click("open:Save slots", interrupted);
@@ -240,8 +504,12 @@ try {
   await click("export", interrupted);
   const download = await downloadEvent;
   const file = await download.path();
-  interrupted.once("dialog", (d) => d.accept());
+  await interrupted.locator("#import").setInputFiles({ name: "notes.json", mimeType: "application/json", buffer: Buffer.from("not a save") });
+  await interrupted.getByText("That file is not a readable save.").first().waitFor();
+  assert.equal((await state(interrupted)).spins, 1);
   await interrupted.locator("#import").setInputFiles(file);
+  await interrupted.getByRole("heading", { name: "Are you sure?" }).waitFor();
+  await click("confirm-yes", interrupted);
   await interrupted.waitForFunction(
     () => !document.querySelector("dialog").open,
   );
@@ -250,6 +518,7 @@ try {
     "Complete campaign and prestige passed through browser controls.",
   );
   assert.deepEqual(errors, []);
+  await reviewSessions(browser, url);
   await verifyCacheUpgrade(browser, url);
   console.log(
     "PASS upgrade with legacy tabs open, direct Race Wheel entry and original slot preservation.",

@@ -1,3 +1,4 @@
+import { weaknessEffect, weaknessWheel } from "./weakness.ts";
 import { rankNames, rankedOdds, displayRank } from "./ranks.ts";
 import { powerList, powerByName, weapons, weaponByName } from "./armory.ts";
 import { colors, type Outcome } from "./content.ts";
@@ -98,10 +99,9 @@ export function steps(rolls: string[]) {
     "Combat mastery",
     "Weapon",
   );
-  if (rolls[labels.length - 1])
-    labels.push(
-      rolls[labels.length - 1] === "Yes" ? "Weapon type" : "Fist mastery",
-    );
+  const armed = rolls[labels.length - 1];
+  if (armed === "Yes") labels.push("Weapon type","Weapon mastery");
+  if (armed === "No") labels.push("Fist mastery");
   return labels;
 }
 export function record(rolls: string[]) {
@@ -112,6 +112,8 @@ export function record(rolls: string[]) {
   >;
 }
 export function stageTitle(stage: string, rolls: string[]) {
+  if (stage === "Weapon mastery" && steps(rolls)[rolls.length] === stage)
+    return record(rolls)["Weapon type"] + " mastery";
   const match = /^Power (\d+) (strength|control)$/.exec(stage);
   const selected = match && rolls[3 + (Number(match[1]) - 1) * 3];
   return selected ? selected + " " + match![2] : stage;
@@ -159,6 +161,7 @@ export function originChoices(label: string, rolls: string[] = []): Outcome[] {
     );
     return weights.map((weight, i) => ({
       name: String(i),
+      label: i === 0 ? "No powers" : i === 1 ? "1 power" : i + " powers",
       detail: i + " starting powers",
       weight,
       icon: "spark",
@@ -187,13 +190,7 @@ export function originChoices(label: string, rolls: string[] = []): Outcome[] {
     details = names.map((n) => powerByName.get(n)!.detail);
     weighted = false;
   } else if (label === "Weakness") {
-    names = ["Frail", "Clumsy", "Arcane drain", "None"];
-    details = [
-      "Two fewer durability.",
-      "Two fewer speed.",
-      "Special powers cost one extra mana.",
-      "No penalty.",
-    ];
+    return weaknessWheel();
   } else if (label === "Weapon") names = ["No", "Yes"];
   else if (label === "Weapon type") {
     names = weapons.map((w) => w.name);
@@ -203,16 +200,15 @@ export function originChoices(label: string, rolls: string[] = []): Outcome[] {
     });
     weighted = false;
   }
+  // Weapon outcomes keep their saved names but read as outcomes on the wheel.
+  const labels = label === "Weapon" ? ["Unarmed", "Armed"] : [];
   return names.map((name, i) => ({
     name,
+    ...(labels[i] && { label: labels[i] }),
     weight: weighted
       ? favor(
           destiny(rolls),
-          label === "Weakness"
-            ? name === "None"
-              ? 1
-              : -1
-            : (2 * i) / (names.length - 1) - 1,
+          (2 * i) / (names.length - 1) - 1,
         )
       : 1,
     icon: "spark",
@@ -229,24 +225,27 @@ export function powers(rolls: string[]) {
     control: Number(r["Power " + (i + 1) + " control"] || 0),
   })).filter((p) => p.name);
 }
-export function rolledStats(rolls: string[]) {
-  const r = record(rolls),
-    bonus = races[rolls[0]] || {};
-  const score = (label: string, key: Stat) =>
-    Number(r[label] || 0) + (bonus[key] || 0);
+export function rankAdjustment(r: Record<string,string>, stage: string, base: number, weaknessCleared = false) {
+  const changes: { source: string; amount: number; value: number }[] = [];
+  let value = base;
+  const bonus = races[r.Race]?.[stage.toLowerCase() as Stat] || 0;
+  if (bonus && stage !== "Fate") {
+    value += bonus;
+    changes.push({source:r.Race, amount:bonus, value});
+  }
+  if (!weaknessCleared && weaknessEffect(r.Weakness) === stage) {
+    value = Math.max(0, value - 2);
+    changes.push({source:r.Weakness, amount:-2, value});
+  }
+  return {base, changes, value};
+}
+export function rolledStats(rolls: string[], weaknessCleared = false) {
+  const r = record(rolls);
+  const score = (stage: string) => rankAdjustment(r, stage, Number(r[stage] || 0),weaknessCleared).value;
   return {
-    strength: score("Strength", "strength"),
-    intelligence: score("Intelligence", "intelligence"),
-    speed: Math.max(
-      0,
-      score("Speed", "speed") - (r.Weakness === "Clumsy" ? 2 : 0),
-    ),
-    durability: Math.max(
-      0,
-      score("Durability", "durability") - (r.Weakness === "Frail" ? 2 : 0),
-    ),
-    mastery: score("Combat mastery", "combat mastery"),
-    fist: Number(r["Fist mastery"] || 0),
+    strength: score("Strength"), intelligence: score("Intelligence"),
+    speed: score("Speed"), durability: score("Durability"),
+    mastery: score("Combat mastery"), fist: Number(r["Fist mastery"] || 0),
   };
 }
 export function validOrigin(rolls: string[], complete: boolean) {
@@ -259,5 +258,8 @@ export function validOrigin(rolls: string[], complete: boolean) {
       return false;
     prefix.push(value);
   }
-  return (rolls.length === steps(rolls).length) === complete;
+  const next = steps(rolls)[rolls.length];
+  // Completed armed characters from earlier releases keep their existing equipped mastery.
+  if (complete && next === "Weapon mastery") return true;
+  return (!next) === complete;
 }
