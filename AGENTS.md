@@ -1,2 +1,3 @@
 # Working on Wheel of Destiny
+Read HANDOFF.md first: it covers publishing, Git setup, line endings, current game rules and owner preferences.
 Keep all player-facing content and documentation in English. Preserve the supplied recording. Use typed content definitions and pure game transitions. Make probabilities and visual wedges agree. Persist outcomes before animations finish. Validate imports before replacing progress. Keep touch targets accessible and honor reduced motion. Run npm test, npm run build and npm run test:e2e for gameplay changes. Record verified milestones and open device coverage in PROGRESS.md.
