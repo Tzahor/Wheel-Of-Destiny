@@ -1,6 +1,6 @@
 # Wheel of Destiny: handoff notes
 
-Read this before changing anything. It records what was done, why, and how the project is set up, so nobody has to explain it again. Last updated 2026-12-15, after the Version 24 Merchant (Versions 23 and 24 are not yet published to the live site).
+Read this before changing anything. It records what was done, why, and how the project is set up, so nobody has to explain it again. Last updated 2026-12-15, after the Version 24 Merchant (live on GitHub Pages; the older ChatGPT-hosted copy is still on Version 22).
 
 Other docs in this folder: `AGENTS.md` (house rules), `CHANGELOG.md` (what players see), `PROGRESS.md` (milestone log), `ARCHITECTURE.md`, `GAME_DESIGN.md`, `TESTING.md`.
 
@@ -10,7 +10,8 @@ Other docs in this folder: `AGENTS.md` (house rules), `CHANGELOG.md` (what playe
 |---|---|
 | Project folder | `C:\Users\User\Desktop\Wheel Of Destiny` |
 | GitHub | https://github.com/Tzahor/Wheel-Of-Destiny (remote `origin`, branch `main`) |
-| Live game (the phone app) | https://ashen-chronicle-wheel-of-destiny.marinepine.chatgpt.site/ |
+| Live game (GitHub Pages, updates on every push to `main`) | https://tzahor.github.io/Wheel-Of-Destiny/ |
+| Older host (Codex-published, has the global ladder, stuck on Version 22 unless Codex republishes) | https://ashen-chronicle-wheel-of-destiny.marinepine.chatgpt.site/ |
 | Private test copy (Claude artifact) | https://claude.ai/artifact/DPdsaitvWqt3DuCU879PbY (slug `6456c006-36d2-467d-b828-6274d1db682b`) |
 | Upload packages for the live site | `hosting\*.tar.gz` (latest: `hosting\destiny-playtest-fixes.tar.gz`) |
 

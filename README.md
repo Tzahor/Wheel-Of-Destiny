@@ -1,33 +1,39 @@
 # Wheel of Destiny
-An English-language fantasy RPG about a wayfarer hunting five bosses to challenge the Sovereign of Ash. Every new character opens on the Race Wheel. Roll one of 24 ancestries, then build your character before entering the March.
 
-## Public phone link
-[Play Wheel of Destiny](https://ashen-chronicle-wheel-of-destiny.marinepine.chatgpt.site/). Anyone with the link can play. Open once online to install and cache the game. The hosted edition saves to your device. Use Save slots → Export / Import to move a character. Open Journey → Wheel library to inspect all wheels.
+A fantasy role-playing game played by spinning illustrated fortune wheels. Roll a hero, walk the road, fight turn-based battles, collect relics and hunt five guardians to challenge the Sovereign of Ash. Every choice that matters starts with a wheel, and the odds on the wheel match the size of its wedges.
 
-## Play on Windows
-Double-click **Play Wheel of Destiny.cmd** in this folder. The launcher opens the local game in your default browser. Keep its terminal window open while playing. This workspace already contains the built game. A fresh source checkout requires Node.js 24 or newer and an internet connection for the first dependency install.
+**Play it:** https://tzahor.github.io/Wheel-Of-Destiny/
 
-Spin the wheel, read the result, and continue. Open **Balanced path** to change your odds. Complete four paths per chapter to challenge its guardian. **Save slots** holds the character creator, import/export, and cloud controls. The navigation menu on phones opens from the top left.
+Open it once online and the game caches itself, so it also works offline. On a phone, use your browser's **Install app** or **Add to Home screen**. When a new version is published, the game installs it by itself, shows a short "Maintenance in progress" box, reloads and reopens your saved hero.
 
-## Develop and build
-Use Node.js 24+ and npm. In PowerShell, run `npm.cmd ci` and `npm.cmd run dev`. Open the address Vite prints. Run `npm.cmd run build` for strict type checking and the production files in `dist/`. Start the production server with `node scripts/server.mjs` and visit `http://127.0.0.1:4173`. The production build includes the service worker.
+## How the game works
+- **Creation:** about ten wheels roll your race (24 ancestries), fate, powers, weakness, five attributes and starting weapon.
+- **The road:** each step spins the Road Wheel: Encounter, Discovery, Treasure, Battle, Sanctuary, Omen, Evolve, Merchant or Train. A fuller purse makes merchants more likely.
+- **Battles:** Strike, Cast, your powers, Guard, Dodge or a potion. Guardians and the Sovereign telegraph heavy blows; Guarding on the telegraph braces and counters. Spells never miss, and enemies can be weak or resistant to physical or magic damage. Choose Easy, Hard or Brutal.
+- **After the Sovereign:** continue the journey for rematches, or prestige for a new Celestial hero with +1 to every attribute.
+- **Saves:** three slots saved on your device. Export and Import in **Save slots** move a hero between devices or browsers.
 
-## Install on a phone or tablet
-Serve the production build over HTTPS at the root of a domain. Open that address on the device. Use the browser's install action, or **Share → Add to Home Screen** on iPhone. Finish one online visit before playing offline. Localhost on a phone refers to the phone itself.
+## Develop
+Use Node.js 24 or newer.
 
-## Deploy and synchronize
-Static hosting needs only the contents of `dist/` and supports local saves and JSON transfer. For automatic cross-device saves, deploy this repository to a Node host with a persistent disk. Configure the build command `npm ci && npm run build` and start command `node scripts/server.mjs`. Set `HOST=0.0.0.0`, use the host-provided `PORT`, and set `SAVE_DIR` to the mounted persistent directory. Terminate HTTPS at the hosting service or reverse proxy. Use a single server process with this file-backed implementation. Back up the volume. No Supabase account or API credentials are needed.
+```
+npm ci
+npm run dev          # local game with hot reload
+npm test             # engine tests
+npm run build        # type check and production build in dist/
+npm run test:e2e     # browser suite (Edge, Firefox, WebKit via playwright-core)
+node --experimental-strip-types scripts/simulate.mjs 150 7   # balance simulator
+```
 
-1. Open the same deployed HTTPS address on both devices.
-2. On the PC, open **Save slots → Create cloud copy**. Save the generated private code. Whoever holds this code can read and write the slot.
-3. On the phone, select the same numbered slot. Paste the code and select **Load cloud copy**. Confirm replacement of that local slot.
-4. Actions save locally first and queue a cloud upload. Reopening the game retrieves newer cloud progress. Offline changes retry after reconnection. If both devices changed independently, export the local copy before choosing the cloud version. A new cloud copy creates a separate branch with a new code.
+Windows: double-click **Play Wheel of Destiny.cmd** to run the built game locally.
 
-Keep the same URL and browser profile for local play. Clearing site data erases the local slots. Exporting a save stores an independent JSON backup. For manual cross-device transfer, export on the PC, transfer the file, then import it on the phone.
+## Publishing
+Pushing to `main` runs `.github/workflows/pages.yml`: it installs, runs the tests, builds with a relative base and publishes `dist/` to GitHub Pages. A failing test stops the publish. GitHub caches Pages for about 10 minutes, so phones can take a little longer to see a new version.
 
-## Project notes
-See GAME_DESIGN.md for mechanics, ARCHITECTURE.md for extension points, TESTING.md for reproducible checks, and PROGRESS.md for remaining work. Original generated illustrations and hand-authored instrument graphics are bundled in public/assets. The local inspiration recording stays outside the release.
+GitHub Pages is static hosting, so the global ranking ladder and cloud save restore (which need a server, see `scripts/server.mjs` and `server/`) are not available on this address; local saves and Export/Import work everywhere.
 
+## More documentation
+`HANDOFF.md` (setup, rules and owner preferences), `GAME_DESIGN.md` (mechanics), `ARCHITECTURE.md` (extension points), `TESTING.md` (checks), `CHANGELOG.md` (what players see) and `PROGRESS.md` (milestones).
 
-## Ranking ladder
-Open **Archives → Ranking ladder → Save character to ladder** after creation. Saving again updates that character’s snapshot. The ladder is stored in this browser independently of the three playable slots. Expand an entry to inspect its rolls.
+## Licence
+Copyright (c) 2026 Tzahor. All rights reserved. The source is visible so the game can be built and hosted; see `LICENSE`. No permission is granted to copy, modify, redistribute or reuse it.
