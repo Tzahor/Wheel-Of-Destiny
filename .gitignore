@@ -11,3 +11,6 @@ qa/reference.jpg
 /hosting/
 /.codex-attachments/
 /.claude/worktrees/
+
+# Personal hero save exports
+save.json
