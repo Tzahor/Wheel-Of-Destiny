@@ -120,6 +120,10 @@
 - **Fewer popups.** Quick results is now on by default for new players: ordinary results, and road stops that open their own choices, show a short message instead of a window. Rare finds, ranks and fights still open one. You can turn it off in Settings.
 - **Stronger utility powers.** Heart lantern now heals 12 and Aether current restores 6 mana, so they pay for themselves.
 
+## Version 26 · Weapon pictures return
+
+- With Quick results on (the default since Version 25), a rolled weapon skipped its picture and description and went straight to weapon mastery. Weapons now always open their window, and so does every character creation roll. Quick results still turns ordinary road results into short messages.
+
 ## 1.0.0 · Playable campaign milestone
 - Added the three-region Ashen Chronicle, custom creation, branching wheel encounters, tactical combat, crafting, trade, relics, character training and prestige.
 - Added illustrated desktop and touch layouts, synthesized sound, configurable motion and independent volume controls.

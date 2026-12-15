@@ -185,7 +185,7 @@ try {
   await assertPhoneLayout(m);
   await click("menu",m);
   await click("open:Changelog",m);
-  assert.match(await m.locator(".release-notes[open] summary").innerText(),/Version 25/);
+  assert.match(await m.locator(".release-notes[open] summary").innerText(),/Version 26/);
   const oldest=m.locator(".release-notes").filter({hasText:"Version 14"});
   await oldest.locator("summary").click();
   assert.match(await oldest.locator("ul").innerText(),/confirmation/);
@@ -414,6 +414,20 @@ try {
   assert.match(await adventure.locator("#panel").innerText(),/Wellspring/);
   assert.match(await adventure.locator("#panel").innerText(),/5 mana after paying the cast cost/);
   await adventure.close();
+  // Quick results must never swallow a creation roll: every roll, weapon included, opens its window.
+  const quickCreation = await browser.newPage({ reducedMotion: "reduce" });
+  await quickCreation.addInitScript(() => localStorage.setItem("fate-settings", JSON.stringify({ quick: true })));
+  await quickCreation.goto(url);
+  await quickCreation.evaluate(() => (Math.random = () => 0.7)); // rolls a real weapon, not Unarmed
+  let weaponWindows = 0;
+  for (let rolls = 0; (await state(quickCreation)).phase === "creation" && rolls < 60; rolls++) {
+    await click("spin", quickCreation);
+    await quickCreation.getByRole("heading", { name: "Wheel result" }).waitFor({ timeout: 5000 });
+    if (await quickCreation.locator("#panel .weapon-picture").count()) weaponWindows++;
+    await click(await quickCreation.locator('#panel [data-act="open:Your hero"]').count() ? "open:Your hero" : "close", quickCreation);
+  }
+  assert.ok(weaponWindows >= 1, "the rolled weapon shows its picture with quick results on");
+  await quickCreation.close();
   const campaign = await browser.newPage({ reducedMotion: "reduce" });
   await campaign.goto(url);
   await campaign.locator('header [data-act="open:Settings"]').click();

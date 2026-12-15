@@ -1131,7 +1131,7 @@ function show(page: string, detail?: string, combatResult = false) {
       "> Reduce motion</label>" +
       '<label class="check"><input type="checkbox" data-pref="quick" ' +
       (prefs.quick ? "checked" : "") +
-      "> Quick results<small>Ordinary results and road stops that open their own choices appear as a short message instead of a window. Rare finds, ranks and fights still open one. On by default.</small></label>";
+      "> Quick results<small>Ordinary results and road stops that open their own choices appear as a short message instead of a window. Rare finds, weapons, ranks, character creation and fights still open one. On by default.</small></label>";
   } else if (page === "Save slots") {
     body =
       "<p>Progress saves after every action. Each slot holds one chronicle.</p>" +
@@ -1337,7 +1337,7 @@ async function spin() {
         : "Wheel result";
     // Battle only leads to the enemy wheel, so turn that wheel straight away.
     if (phaseBefore === "road" && s.phase === "enemy") battleChain = true;
-    else if (page === "Wheel result" && prefs.quick && !heroNext && (plainResult() || (phaseBefore === "road" && s.phase === "choice"))) {
+    else if (page === "Wheel result" && prefs.quick && !heroNext && phaseBefore !== "creation" && (plainResult() || (phaseBefore === "road" && s.phase === "choice"))) {
       render();
       flash(s.last + (description ? " · " + description : ""));
     } else {
@@ -1360,9 +1360,9 @@ async function spin() {
 }
 let battleChain = false,
   heroNext = false;
-// A result with no rarity, relic or rank to celebrate; the quick setting shows it as a toast. A road stop that opens its own choice card skips the popup too, since the card says the same thing.
+// A result with no rarity, relic or rank to celebrate; the quick setting shows it as a toast. Weapons always get their picture, and creation rolls always open their window. A road stop that opens its own choice card skips the popup too, since the card says the same thing.
 function plainResult() {
-  return !s.lastRank && !relics.includes(s.last) && (!lastRarity || lastRarity === "Common");
+  return !s.lastRank && !relics.includes(s.last) && !weaponPicture(s.last) && (!lastRarity || lastRarity === "Common");
 }
 let targetSlot = 1,
   replacing = false;
