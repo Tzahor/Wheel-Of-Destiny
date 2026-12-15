@@ -129,7 +129,7 @@ export function validate(data: unknown): State {
     (s.equipped && !s.bag.includes(s.equipped)) ||
     (s.phase === "creation" && !stages[s.stage]) ||
     (s.phase === "choice" &&
-      !["Encounter", "Discovery", "Sanctuary", "Omen"].includes(s.event)) ||
+      !["Encounter", "Discovery", "Sanctuary", "Omen", "Merchant"].includes(s.event)) ||
     (s.phase === "fight" && (!s.foe || !s.enemyHp || s.enemyHp > s.enemyMax))
   )
     throw Error("Incompatible or damaged save.");

@@ -106,6 +106,12 @@
 - Equipping a relic now tells you how your bonus damage changed, since swapping can lose an affix bonus such as Bloodbound.
 - Added `scripts/simulate.mjs`, a balance simulator (see HANDOFF).
 
+## Version 24 · A road merchant to spend gold on
+
+- A new **Merchant** wedge on the Road Wheel. It sits next to Train, appears more often the more gold you carry, and never appears when you cannot afford a potion.
+- The stall sells a healing potion (6 gold, 3 during a Golden caravan), a vigor tonic that restores health, mana and stamina (14 gold, only offered when you are not full), a moon shard (12 gold) and one relic you do not own yet. Relic prices climb with rarity from 20 gold (Common) to 260 (Divine), and the label says if the relic needs a higher level.
+- Buying keeps the stall open, so you can buy several things. Leave the stall to move on.
+
 ## 1.0.0 · Playable campaign milestone
 - Added the three-region Ashen Chronicle, custom creation, branching wheel encounters, tactical combat, crafting, trade, relics, character training and prestige.
 - Added illustrated desktop and touch layouts, synthesized sound, configurable motion and independent volume controls.

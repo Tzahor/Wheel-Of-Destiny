@@ -9,7 +9,7 @@ import { activityTitle, rankOf } from "./adventure.ts";
 import { rankNames, rankTier } from "./ranks.ts";
 import { escapeText as esc } from "./markup.ts";
 import { stageTitle, characterRolls } from "./origin.ts";
-import { isBoss, damageBonus, gear, finalBoss, heavyTurn, enraged } from "./engine.ts";
+import { isBoss, damageBonus, gear, finalBoss, heavyTurn, enraged, shopPrice } from "./engine.ts";
 import { catalog } from "./catalog.ts";
 import { rankings, register, score, publishCharacter, globalRankings } from "./ladder.ts";
 import { weaknessDescription } from "./weakness.ts";
@@ -599,6 +599,7 @@ function encounterCard() {
         Encounter:
           "A lantern pilgrim waits beside a broken milepost. She offers supplies for the road.",
         Discovery: "A half-buried door carries the seal of the vanished court.",
+        Merchant: "A road merchant unrolls a striped awning and lines up lamps, tonics and one relic under glass. Buy as much as your gold allows, then move on.",
         Sanctuary:
           "Warm light spills through the branches of an ancient shrine.",
         Omen:
@@ -611,7 +612,7 @@ function encounterCard() {
           l,
           "choice:" + id,
           "quiet",
-          id === "trade" && s.gold < (s.weather === "Golden caravan" ? 3 : 6)
+          (shopPrice(s, id) ?? 0) > s.gold
             ? "disabled"
             : "",
         ),

@@ -13,6 +13,7 @@ import {
   train,
   xp,
   choices,
+  shopPrice,
   isBoss,
 } from "../src/engine.ts";
 import { die, select, spans, landing } from "../src/wheel.ts";
@@ -286,8 +287,9 @@ test("200 seeded expeditions maintain valid saves and reach their endings", () =
           Sanctuary: ["rest", "prayer", "brew"],
           Discovery: ["search", "map", "dungeon"],
           Omen: ["risk", "bless", "curse"],
+          Merchant: ["buy-potion", "buy-tonic", "buy-shard", "buy-relic", "leave"],
         }[s.event];
-        const open = menu.filter((c) => choices(s).some((x) => x[0] === c));
+        const open = menu.filter((c) => choices(s).some((x) => x[0] === c) && (shopPrice(s, c) ?? 0) <= s.gold);
         const id =
           s.quest && s.event === "Encounter"
             ? "aid"
@@ -1032,4 +1034,34 @@ test("Character and Inventory show what Cast and each power deal, and non-caster
   const ui = readFileSync("src/main.ts", "utf8");
   assert.ok(ui.includes('row("Cast damage"') && ui.includes("spellRows()"), "combatSummary lists spell damage");
   assert.ok(ui.includes("if (s.origin && !s.traits[9]) return"), "heroes with no powers get no spell rows");
+});
+
+test("the road merchant sells goods, stays open between purchases and leaves on request", () => {
+  const s = { ...fresh("Mara", false), phase: "road", gold: 5, steps: 0 };
+  assert.ok(!wheel(s).some(o => o.name === "Merchant"), "no merchant when a potion is unaffordable");
+  s.gold = 20; const poor = wheel(s).find(o => o.name === "Merchant").weight;
+  s.gold = 200; const rich = wheel(s).find(o => o.name === "Merchant").weight;
+  assert.ok(rich > poor, "a fuller purse draws merchants more often");
+  resolve(s, "Merchant");
+  assert.equal(s.phase, "choice"); assert.equal(s.event, "Merchant");
+  const relic = choices(s).find(c => c[0] === "buy-relic");
+  assert.ok(relic && choices(s).some(c => c[0] === "leave"));
+  assert.ok(!choices(s).some(c => c[0] === "buy-tonic"), "a rested hero is not offered a tonic");
+  const potions = s.potions, shards = s.shards;
+  choose(s, "buy-potion"); choose(s, "buy-shard");
+  assert.equal(s.phase, "choice", "the shop stays open after a purchase");
+  assert.equal(s.potions, potions + 1); assert.equal(s.shards, shards + 1);
+  assert.equal(s.gold, 200 - shopPrice(s, "buy-potion") - shopPrice(s, "buy-shard"));
+  s.hp = 1; s.mana = 0; s.stamina = 0;
+  choose(s, "buy-tonic");
+  assert.deepEqual([s.hp, s.mana, s.stamina], [s.maxHp, 12, 10]);
+  const price = shopPrice(s, "buy-relic"), before = s.gold;
+  assert.equal(choices(s).find(c => c[0] === "buy-relic")[1], relic[1], "the offer is stable during a visit");
+  choose(s, "buy-relic");
+  assert.equal(s.gold, before - price); assert.equal(s.bag.length, 1); assert.equal(s.affixes.length, 1);
+  assert.notEqual(choices(s).find(c => c[0] === "buy-relic")?.[1], relic[1], "an owned relic leaves the shelf");
+  s.gold = 0;
+  assert.throws(() => choose(s, "buy-potion"), /You need/);
+  choose(s, "leave");
+  assert.ok(["road", "enemy"].includes(s.phase)); assert.equal(s.event, "");
 });

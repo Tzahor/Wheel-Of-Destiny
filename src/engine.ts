@@ -18,7 +18,7 @@ import {
   stageTitle,
   underdog,
 } from "./origin.ts";
-import { receive, affix, relicDescription } from "./inventory.ts";
+import { receive, affix, relicDescription, requiredLevel } from "./inventory.ts";
 import {
   threadIntro,
   threadWheel,
@@ -306,7 +306,7 @@ export function wheel(s: State): Outcome[] {
       (p.name === s.lastAdventure ? 0.5 : 1) *
       (assisted && ["Treasure","Train","Sanctuary"].includes(p.name) ? 1.18 : 1) *
       // Good fate tilts the road toward Treasure, Sanctuary and Train and away from Battle, at half strength.
-      favor(fate / 2, i === 3 ? -1 : [2, 4, 7].includes(i) ? 1 : 0) *
+      favor(fate / 2, i === 3 ? -1 : [2, 4, 8].includes(i) ? 1 : 0) *
       (p.weight +
         ([1, 2, 5].includes(i)
           ? s.spins
@@ -324,8 +324,10 @@ export function wheel(s: State): Outcome[] {
         (i === 0 ? s.rep : 0) +
         (i === 5 && s.weather === "Falling stars" ? 10 : 0) -
         (i === 4 && s.weather === "Long winter" ? 5 : 0) +
-        (i === 3 ? s.curse : 0)),
-  })).filter(p => p.name !== "Evolve" || canEvolve(s)),finalAvailable ? 2.5 : 2);
+        (i === 3 ? s.curse : 0) +
+        // A full purse draws merchants; an empty one never does (filtered below).
+        (i === 7 ? Math.min(10, Math.floor(s.gold / 10)) : 0)),
+  })).filter(p => (p.name !== "Evolve" || canEvolve(s)) && (p.name !== "Merchant" || s.gold >= potionPrice(s))),finalAvailable ? 2.5 : 2);
   if (finalAvailable)
     road.push({
       name: "Final Boss",
@@ -530,8 +532,30 @@ function applySpin(s: State, outcome: Outcome, random: () => number) {
   else if (name === "Treasure") s.phase = "loot";
   else s.phase = "choice";
 }
+// Road merchant prices live here so the menu, the buttons and the purchases agree.
+const potionPrice = (s: State) => s.weather === "Golden caravan" ? 3 : 6;
+const relicPrice = (name: string) => { const i = relics.indexOf(name); return 20 + 10 * i + 5 * i * i; };
+// The relic on offer stays fixed for a visit, because steps only change when you leave.
+const merchantRelic = (s: State) => { const left = relics.filter(r => !s.bag.includes(r)); return left.length ? left[s.steps % left.length] : ""; };
+export function shopPrice(s: State, id: string): number | undefined {
+  switch (id) {
+    case "trade": case "buy-potion": return potionPrice(s);
+    case "buy-tonic": return 14;
+    case "buy-shard": return 12;
+    case "buy-relic": return merchantRelic(s) ? relicPrice(merchantRelic(s)) : undefined;
+  }
+}
 export function choices(s: State): [string, string][] {
   switch (s.event) {
+    case "Merchant": {
+      const relic = merchantRelic(s);
+      const list: [string, string][] = [["buy-potion", "Healing potion · " + potionPrice(s) + " gold"]];
+      if (s.hp < s.maxHp || s.mana < 12 || s.stamina < 10) list.push(["buy-tonic", "Vigor tonic · restore all health, mana and stamina · 14 gold"]);
+      list.push(["buy-shard", "Moon shard · 12 gold"]);
+      if (relic) list.push(["buy-relic", relic + " (" + tiers[relics.indexOf(relic)] + (requiredLevel(relic) > s.level ? ", needs level " + requiredLevel(relic) : "") + ") · " + relicPrice(relic) + " gold"]);
+      list.push(["leave", "Leave the stall"]);
+      return list;
+    }
     case "Encounter":
       return [
         ...(!s.quest
@@ -575,7 +599,11 @@ export function choose(s: State, id: string, random = Math.random) {
     throw Error("Choice unavailable");
   const contract = s.quest;
   let result: AdventureNotice;
+  if (id.startsWith("buy-")) return buy(s, id, random);
   switch (id) {
+    case "leave":
+      result = {title:"Left the stall", detail:"You pack up your purchases and walk on.", brief:true};
+      break;
     case "contract":
       startThread(s, "Quest");
       return notice(s,"Quest Wheel",threadIntro("Quest"),true);
@@ -650,6 +678,20 @@ export function choose(s: State, id: string, random = Math.random) {
   beginPrizes(s);
   if (contract && !s.quest) return notice(s,"Contract fulfilled",result.detail + " " + contract + " earned you 16 gold, 2 moon shards and a quest prize roll.");
   return notice(s,result.title,result.detail,result.brief);
+}
+// A purchase keeps the shop open so you can buy more; "leave" ends the visit.
+function buy(s: State, id: string, random: () => number) {
+  const price = shopPrice(s, id)!;
+  if (s.gold < price) throw Error("You need " + price + " gold.");
+  let title: string, detail: string;
+  switch (id) {
+    case "buy-potion": s.potions++; title = "Potion purchased"; detail = "You now carry " + s.potions + (s.potions === 1 ? " healing potion." : " healing potions."); break;
+    case "buy-tonic": s.hp = s.maxHp; s.mana = 12; s.stamina = 10; title = "Vigor tonic drunk"; detail = "Health, mana and stamina are full."; break;
+    case "buy-shard": s.shards++; title = "Moon shard purchased"; detail = "You now hold " + s.shards + " moon shards."; break;
+    default: { const name = merchantRelic(s); receive(s, name, random); title = name + " purchased"; detail = relicDescription(name, s); }
+  }
+  s.gold -= price;
+  return notice(s, title, "Spent " + price + " gold. " + detail, true);
 }
 export function powerCost(s: State, control = 0) {
   return (

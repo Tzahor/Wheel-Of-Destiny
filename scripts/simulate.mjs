@@ -83,13 +83,18 @@ function play(difficulty, policy, random) {
   const create = () => { for (let i = 0; i < 30 && s.phase === "creation"; i++) E.resolve(s, select(E.wheel(s), random).item.name, random); };
   if (wantCasters) { for (let tries = 0; tries < 50; tries++) { s = E.fresh("Sim", true, 0, difficulty); create(); if (s.traits[9]) break; } }
   if (wantNoPower) { for (let tries = 0; tries < 50; tries++) { s = E.fresh("Sim", true, 0, difficulty); create(); if (!s.traits[9]) break; } }
-  const out = { won: false, roadSpins: 0, deaths: 0, potions: 0, bossFights: 0, bossTurns: 0, sovTries: 0, sovWins: 0, sovTurns: 0 };
+  const out = { won: false, roadSpins: 0, deaths: 0, potions: 0, bossFights: 0, bossTurns: 0, sovTries: 0, sovWins: 0, sovTurns: 0, goldSpent: 0, relicsBought: 0 };
   for (let i = 0; i < 4000 && !out.won; i++) {
     housekeeping(s);
     if (s.campaignWon) { out.won = true; break; }
     if (s.phase === "dead") break;
     if (s.phase === "choice") {
-      const [id] = E.choices(s)[0];
+      // At a merchant: the relic first, then a tonic when hurt, then potions up to 5, then leave.
+      const ids = E.choices(s).map(c => c[0]), afford = id => (E.shopPrice(s, id) ?? 0) <= s.gold;
+      const id = s.event !== "Merchant" ? ids[0]
+        : ["buy-relic", s.hp < s.maxHp * 0.6 ? "buy-tonic" : "", s.potions < 5 ? "buy-potion" : ""].find(c => c && ids.includes(c) && afford(c)) ?? "leave";
+      if (id === "buy-relic") out.relicsBought = (out.relicsBought ?? 0) + 1;
+      if (id.startsWith("buy-")) out.goldSpent = (out.goldSpent ?? 0) + E.shopPrice(s, id);
       E.choose(s, id, random);
     } else if (s.phase === "fight") {
       const boss = E.isBoss(s.foe), sov = s.foe === E.finalBoss;
@@ -118,10 +123,10 @@ function play(difficulty, policy, random) {
 const pct = (n, d) => (d ? (100 * n / d).toFixed(0) + "%" : "-");
 const avg = (n, d) => (d ? (n / d).toFixed(1) : "-");
 console.log("campaigns per cell:", campaigns, "| seed:", baseSeed);
-console.log("difficulty policy | reach end | sovereign win/try | boss turns | sov turns | deaths/camp | potions/camp | road spins");
+console.log("difficulty policy | reach end | sovereign win/try | boss turns | sov turns | deaths/camp | potions/camp | road spins | shop gold | relics bought");
 for (const difficulty of (process.env.DIFF ? process.env.DIFF.split(",") : ["Easy", "Hard", "Brutal"])) {
   for (const name of (process.env.POL ? process.env.POL.split(",") : Object.keys(policies))) {
-    const t = { won: 0, roadSpins: 0, deaths: 0, potions: 0, bossFights: 0, bossTurns: 0, sovTries: 0, sovWins: 0, sovTurns: 0 };
+    const t = { won: 0, roadSpins: 0, deaths: 0, potions: 0, bossFights: 0, bossTurns: 0, sovTries: 0, sovWins: 0, sovTurns: 0, goldSpent: 0, relicsBought: 0 };
     for (let c = 0; c < campaigns; c++) {
       const r = play(difficulty, policies[name], rng(baseSeed * 100003 + c));
       for (const k of Object.keys(t)) t[k] += Number(r[k]);
@@ -134,7 +139,9 @@ for (const difficulty of (process.env.DIFF ? process.env.DIFF.split(",") : ["Eas
       avg(t.sovTurns, t.sovTries).padStart(9), "|",
       avg(t.deaths, campaigns).padStart(11), "|",
       avg(t.potions, campaigns).padStart(12), "|",
-      avg(t.roadSpins, campaigns).padStart(10),
+      avg(t.roadSpins, campaigns).padStart(10), "|",
+      avg(t.goldSpent, campaigns).padStart(9), "|",
+      avg(t.relicsBought, campaigns).padStart(13),
     );
   }
 }

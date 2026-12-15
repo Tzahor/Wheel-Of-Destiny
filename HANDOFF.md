@@ -1,6 +1,6 @@
 # Wheel of Destiny: handoff notes
 
-Read this before changing anything. It records what was done, why, and how the project is set up, so nobody has to explain it again. Last updated 2026-12-15, after the Version 23 combat changes (not yet published to the live site).
+Read this before changing anything. It records what was done, why, and how the project is set up, so nobody has to explain it again. Last updated 2026-12-15, after the Version 24 Merchant (Versions 23 and 24 are not yet published to the live site).
 
 Other docs in this folder: `AGENTS.md` (house rules), `CHANGELOG.md` (what players see), `PROGRESS.md` (milestone log), `ARCHITECTURE.md`, `GAME_DESIGN.md`, `TESTING.md`.
 
@@ -48,11 +48,11 @@ For quick phone tests without Codex. It has no offline play and its saves are se
 
 - Vite + TypeScript PWA, no framework. UI is HTML strings in `src/main.ts` (`btn()`, `row()`, `stat()`, `esc()`, `prose()`, dialogs via `show(page)`, actions via `data-act`). Pure game rules live in `src/engine.ts` and friends.
 - Saves: localStorage `fatebound-v1-<slot>`, validated and migrated in `src/save.ts`. **Every new State field needs a default in `save.ts` for old saves** (see `earned`, `rematchWait`).
-- Checks for any gameplay change (AGENTS.md): `npm test` (48 engine tests), `npm run build`, `npm run test:e2e` (Edge + Firefox + WebKit via playwright-core). Record milestones in `PROGRESS.md` and player-facing changes in `CHANGELOG.md` (Version 23 section).
+- Checks for any gameplay change (AGENTS.md): `npm test` (55 engine tests), `npm run build`, `npm run test:e2e` (Edge + Firefox + WebKit via playwright-core). Record milestones in `PROGRESS.md` and player-facing changes in `CHANGELOG.md` (Version 24 section).
 - Balance: `node --experimental-strip-types scripts/simulate.mjs [campaigns] [seed]` plays whole campaigns through the engine with several player policies (env `DIFF=Hard,Brutal` and `POL=naive,smart` filter). Read the GAP between `naive` (strike, drink under 40% HP) and `smart` (guard on the telegraph, heal on a safe turn): if it is near zero, defense does not matter.
 - **Line endings:** most files are CRLF (`engine.ts`, `content.ts`, `origin.ts`, `style.css`, `tests/*.mjs`, `CHANGELOG.md`, ...); `src/main.ts` and `PROGRESS.md` are LF. Git Bash `sed -i` silently strips CRLF. Edit with the Edit tool or Python using `newline=''`.
 
-## 5. Game rules as they stand (Version 23)
+## 5. Game rules as they stand (Version 24)
 
 ### Combat
 - **Telegraph:** the enemy telegraphs a heavy blow every third turn (`heavyTurn(s)` in `engine.ts`, also used by the battle card). Hard/Brutal bosses (guardians and the Sovereign) are **enraged** below half health and telegraph every other turn.
@@ -76,6 +76,7 @@ For quick phone tests without Codex. It has no offline play and its saves are se
 - Heroes whose five rolled attributes (Strength, Intelligence, Speed, Durability, Combat mastery) add up to 20 or less (about 1 in 6) start with +2 skill points and +1 potion (`underdog()`).
 - Training Wheel skips attributes already at base rank 15.
 - Tempering: 15 gold, then +5 gold each time (`temperCost`).
+- Merchant (road wedge before Train): weight 4 plus 1 per 10 gold carried (max +10); filtered out when gold is below a potion's price. Choices come from `choices()` in `engine.ts`; prices from `shopPrice()`. Potion 6 (3 in a Golden caravan), vigor tonic 14 (hidden when full), moon shard 12, one unowned relic (index `steps % unowned count`, stable for the visit) at 20 + 10i + 5i² gold for relic index i. Purchases do not advance the road; "Leave the stall" does. No new State fields.
 - When every relic is owned, Treasure offers Royal purse (30 gold), Moon shard cache (3 shards) or Master smith (free temper).
 
 ### Campaign and post-game
@@ -110,6 +111,6 @@ For quick phone tests without Codex. It has no offline play and its saves are se
 - Real-phone testing of Version 22 on the live site.
 - Balance after Version 23 (150 simulated campaigns per cell, seed 7), Sovereign win per attempt, plain striking vs telegraph-aware: Easy 75% vs 100%, Hard 49% vs 86%, Brutal 12% vs 14% (deaths per campaign 22.8 vs 8.4). Tuning knobs: `bossHeavyScale`, `braceKeeps`, `bossHitCap` in `engine.ts`. Open calls for the owner: Brutal is rough for everyone, and Hard may punish players who ignore the telegraph.
 - Magic audit (Version 23 round): all 100 powers work in combat and the Cast and power buttons, costs and cooldown show correctly. But about half of all heroes (205 of 400 sampled) roll no powers, so they have no Cast at all and fight with Strike only (they still beat physical-resistant monsters, which just take about twice as long: about 3.3 turns against 1.8). Basic Cast averaged 13 damage against 34 for Strike before spells were made to always land (Version 23). A caster who spends powers sensibly matches a Strike-only player on Hard (89% vs 88% Sovereign wins) and does worse on Brutal (6% vs 11%). Cast and power damage is now shown on Character and Inventory. After the change, casters kill physical-resistant monsters in about 2.0 turns instead of 3.4 (simulator, `arcane` policy), but Strike is still better against bosses and neutral monsters, so Sovereign win rates did not move. Simulator flags: `CASTERS=1`, `NOPOWER=1`, `FOES=1`, policies `mage` and `magecast`.
-- Not yet addressed from the playtest round: magic and mana have no real role (Cast does about half a strike), the skill tree has one sensible pick, gold has few sinks, prestige is only +1 attributes, and each spin costs 2-4 popups.
+- Not yet addressed from the playtest round: magic and mana have no real role (Cast does about half a strike), the skill tree has one sensible pick, gold sinks were added as the Merchant (Version 24; more could follow: reroll, repair, buff items), prestige is only +1 attributes, and each spin costs 2-4 popups.
 - Not playtested by the agents: phone layouts, crafting and selling, permadeath.
 - Small known oddities left as-is: effective ranks can exceed 15 through racial bonuses (the meter caps the display).
