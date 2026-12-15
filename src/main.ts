@@ -40,6 +40,8 @@ import {
   type Route,
 } from "./content.ts";
 import { select, spans, landing } from "./wheel.ts";
+import { checkDevPassword, devHash, devUnlocked } from "./devlock.ts";
+import type { Outcome } from "./content.ts";
 import { dial } from "./dial.ts";
 import { icon } from "./icons.ts";
 import { read, save, validate, key } from "./save.ts";
@@ -714,6 +716,14 @@ function draw() {
     "</div></div></main></div>";
 }
 let catalogIndex = 0;
+// Developer wheel tester: spins here never touch the save.
+let devIndex = 0, devTotal = 0, devTally: Record<string, number> = {}, devLast: Outcome | undefined;
+const wheelGroups = ["Character creation", "Adventure", "Evolution", "Legacy character creation"];
+function wheelOptions(list: ReturnType<typeof catalog>, selected: number) {
+  return wheelGroups.map((group) => '<optgroup label="' + group + '">' +
+    list.map((e, i) => e.group === group ? '<option value="' + i + '" ' + (selected === i ? "selected" : "") + ">" + esc(e.name) + "</option>" : "").join("") +
+    "</optgroup>").join("");
+}
 let referenceWheels: ReturnType<typeof catalog> | undefined;
 const selectedSales = new Set<string>();
 function saleTotal() {
@@ -970,30 +980,7 @@ function show(page: string, detail?: string, combatResult = false) {
     const list = referenceWheels ??= catalog(),
       entry = list[catalogIndex];
     body =
-      '<label>Browse wheels<select id="wheel-list">' +
-      ["Character creation", "Adventure", "Evolution", "Legacy character creation"]
-        .map(
-          (group) =>
-            '<optgroup label="' +
-            group +
-            '">' +
-            list
-              .map((e, i) =>
-                e.group === group
-                  ? '<option value="' +
-                    i +
-                    '" ' +
-                    (catalogIndex === i ? "selected" : "") +
-                    ">" +
-                    esc(e.name) +
-                    "</option>"
-                  : "",
-              )
-              .join("") +
-            "</optgroup>",
-        )
-        .join("") +
-      "</select></label><p>" +
+      '<label>Browse wheels<select id="wheel-list">' + wheelOptions(list, catalogIndex) + "</select></label><p>" +
       entry.choices.length +
       " choices · Reference odds. Your fate, equipment and progress can change live odds.</p>" +
       spans(entry.choices)
@@ -1007,6 +994,20 @@ function show(page: string, detail?: string, combatResult = false) {
           ),
         )
         .join("");
+  } else if (page === "Developer tools") {
+    if (!devUnlocked()) body = "<p>Developer options are locked. Unlock them in Settings.</p>";
+    else {
+      const list = referenceWheels ??= catalog(), items = spans(list[devIndex].choices);
+      const count = (name: string) => devTally[name] || 0;
+      body = '<label>Wheel<select id="dev-wheel">' + wheelOptions(list, devIndex) + "</select></label>" +
+        "<p>Spins here never change your save. " + devTotal + " spins on this wheel.</p>" +
+        btn("Spin", "dev-spin:1", "primary") + btn("Spin ×10", "dev-spin:10", "quiet") + btn("Spin ×100", "dev-spin:100", "quiet") + btn("Clear tally", "dev-clear", "quiet") +
+        (devLast ? '<div class="reveal ' + (devLast.rarity === "Common" ? "" : devLast.rarity.toLowerCase()) + '">' +
+          (weaponPicture(devLast.name) || '<div class="resultstar">' + icon("star", 48) + "</div>") +
+          "<h2>" + esc(devLast.label || devLast.name) + "</h2><p>" + prose(devLast.detail) + "</p></div>" : "") +
+        items.map((x) => row(esc(x.item.label || x.item.name) + "<small>expected " + Number(x.percent.toFixed(2)) + "%</small>",
+          count(x.item.name) + (devTotal ? " · " + ((100 * count(x.item.name)) / devTotal).toFixed(1) + "%" : ""))).join("");
+    }
   } else if (page === "Probabilities") {
     body = spans(wheel(s))
       .map((x) =>
@@ -1131,7 +1132,12 @@ function show(page: string, detail?: string, combatResult = false) {
       "> Reduce motion</label>" +
       '<label class="check"><input type="checkbox" data-pref="quick" ' +
       (prefs.quick ? "checked" : "") +
-      "> Quick results<small>Ordinary results and road stops that open their own choices appear as a short message instead of a window. Rare finds, weapons, ranks, character creation and fights still open one. On by default.</small></label>";
+      "> Quick results<small>Ordinary results and road stops that open their own choices appear as a short message instead of a window. Rare finds, weapons, ranks, character creation and fights still open one. On by default.</small></label>" +
+      '<details class="dev"><summary>Developer options</summary>' +
+      (devUnlocked()
+        ? "<p>Unlocked on this device.</p>" + btn("Open wheel tester", "open:Developer tools", "primary") + btn("Lock developer options", "dev-lock", "quiet")
+        : '<label>Password<input id="dev-password" type="password" autocomplete="off"></label>' + btn("Unlock", "dev-unlock", "quiet")) +
+      "</details>";
   } else if (page === "Save slots") {
     body =
       "<p>Progress saves after every action. Each slot holds one chronicle.</p>" +
@@ -1589,6 +1595,29 @@ async function act(a: string) {
       },
     );
     return;
+  } else if (cmd === "dev-unlock") {
+    try {
+      if (await checkDevPassword(panel.querySelector<HTMLInputElement>("#dev-password")?.value ?? "")) {
+        localStorage.setItem("fate-dev", devHash);
+        show("Settings");
+        flash("Developer options unlocked.");
+      } else flash("Wrong password.");
+    } catch { flash("Unlocking needs a secure (https) address."); }
+    return;
+  } else if (cmd === "dev-lock") {
+    localStorage.removeItem("fate-dev");
+    show("Settings");
+    return;
+  } else if (cmd === "dev-spin" || cmd === "dev-clear") {
+    if (!devUnlocked()) return;
+    if (cmd === "dev-clear") { devTotal = 0; devTally = {}; devLast = undefined; }
+    else for (let i = 0; i < Number(arg); i++) {
+      devLast = select((referenceWheels ??= catalog())[devIndex].choices).item;
+      devTally[devLast.name] = (devTally[devLast.name] || 0) + 1;
+      devTotal++;
+    }
+    show("Developer tools");
+    return;
   } else if (cmd === "manual") flash("Adventure saved in slot " + slot + ".");
   else return;
   persist();
@@ -1648,6 +1677,11 @@ document.addEventListener("change", async (e) => {
       else selectedSales.delete(el.dataset.sale);
       panel.querySelector("#sale-total")!.textContent = saleTotal();
       panel.querySelector<HTMLButtonElement>('[data-act="open:Review sale"]')!.disabled = !selectedSales.size;
+      return;
+    }
+    if (el.id === "dev-wheel") {
+      devIndex = Number(el.value); devTotal = 0; devTally = {}; devLast = undefined;
+      show("Developer tools");
       return;
     }
     if (el.id === "wheel-list") {

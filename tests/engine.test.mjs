@@ -1136,3 +1136,11 @@ test("Heart lantern and Aether current are strong enough to matter", () => {
   assert.equal(powerByName.get("Heart lantern").amount, 12);
   assert.equal(powerByName.get("Aether current").amount, 6);
 });
+
+test("the developer lock stores only a hash and rejects wrong passwords", async () => {
+  const { devHash, hashPassword, checkDevPassword } = await import("../src/devlock.ts");
+  assert.match(devHash, /^[0-9a-f]{64}$/);
+  assert.equal(await checkDevPassword("not the password"), false);
+  assert.equal(await hashPassword("a password"), await hashPassword("a password"));
+  assert.notEqual(await hashPassword("a password"), await hashPassword("another one"));
+});

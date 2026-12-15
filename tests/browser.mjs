@@ -1,4 +1,5 @@
 import { fresh, resolve } from "../src/engine.ts";
+import { devHash } from "../src/devlock.ts";
 import { chromium, firefox, webkit } from "playwright-core";
 import { reviewSessions } from "./session-review.mjs";
 import { verifyCacheUpgrade } from "./cache-upgrade.mjs";
@@ -428,6 +429,25 @@ try {
   }
   assert.ok(weaponWindows >= 1, "the rolled weapon shows its picture with quick results on");
   await quickCreation.close();
+  // Developer wheel tester: locked until unlocked, never touches the save, and can spin any wheel repeatedly.
+  const locked = await browser.newPage({ reducedMotion: "reduce" });
+  await locked.goto(url);
+  await locked.locator('header [data-act="open:Settings"]').click();
+  assert.equal(await locked.locator('[data-act="open:Developer tools"]').count(), 0, "the tester is hidden until unlocked");
+  await locked.close();
+  const dev = await browser.newPage({ reducedMotion: "reduce" });
+  await dev.addInitScript((hash) => localStorage.setItem("fate-dev", hash), devHash);
+  await dev.goto(url);
+  const before = await dev.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => k.startsWith("fatebound"))));
+  await dev.locator('header [data-act="open:Settings"]').click();
+  await dev.locator("details.dev summary").click();
+  await click("open:Developer tools", dev);
+  await dev.locator("#dev-wheel").selectOption({ label: "Weapon type" });
+  await click("dev-spin:10", dev);
+  assert.match(await dev.locator("#panel").innerText(), /10 spins on this wheel/);
+  assert.equal(await dev.locator("#panel .weapon-picture").count(), 1, "the rolled weapon shows its picture");
+  assert.equal(await dev.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => k.startsWith("fatebound")))), before, "testing wheels leaves saves alone");
+  await dev.close();
   const campaign = await browser.newPage({ reducedMotion: "reduce" });
   await campaign.goto(url);
   await campaign.locator('header [data-act="open:Settings"]').click();
