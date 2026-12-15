@@ -1036,7 +1036,7 @@ test("Character and Inventory show what Cast and each power deal, and non-caster
   assert.ok(ui.includes("if (s.origin && !s.traits[9]) return"), "heroes with no powers get no spell rows");
 });
 
-test("the road merchant sells goods, stays open between purchases and leaves on request", () => {
+test("the road merchant sells goods, raises repeat prices, sells one relic per visit and leaves on request", () => {
   const s = { ...fresh("Mara", false), phase: "road", gold: 5, steps: 0 };
   assert.ok(!wheel(s).some(o => o.name === "Merchant"), "no merchant when a potion is unaffordable");
   s.gold = 20; const poor = wheel(s).find(o => o.name === "Merchant").weight;
@@ -1044,24 +1044,40 @@ test("the road merchant sells goods, stays open between purchases and leaves on 
   assert.ok(rich > poor, "a fuller purse draws merchants more often");
   resolve(s, "Merchant");
   assert.equal(s.phase, "choice"); assert.equal(s.event, "Merchant");
-  const relic = choices(s).find(c => c[0] === "buy-relic");
-  assert.ok(relic && choices(s).some(c => c[0] === "leave"));
+  assert.ok(choices(s).some(c => c[0] === "buy-relic") && choices(s).some(c => c[0] === "leave"));
   assert.ok(!choices(s).some(c => c[0] === "buy-tonic"), "a rested hero is not offered a tonic");
   const potions = s.potions, shards = s.shards;
-  choose(s, "buy-potion"); choose(s, "buy-shard");
+  assert.deepEqual([shopPrice(s, "buy-potion"), shopPrice(s, "buy-shard")], [6, 12]);
+  choose(s, "buy-potion"); choose(s, "buy-potion"); choose(s, "buy-shard");
   assert.equal(s.phase, "choice", "the shop stays open after a purchase");
-  assert.equal(s.potions, potions + 1); assert.equal(s.shards, shards + 1);
-  assert.equal(s.gold, 200 - shopPrice(s, "buy-potion") - shopPrice(s, "buy-shard"));
+  assert.equal(s.potions, potions + 2); assert.equal(s.shards, shards + 1);
+  assert.equal(s.gold, 200 - 6 - 8 - 12, "each repeat costs 2 gold more");
+  assert.deepEqual([shopPrice(s, "buy-potion"), shopPrice(s, "buy-shard")], [10, 14]);
+  assert.equal(shopPrice(s, "trade"), 6, "the Encounter potion keeps its flat price");
+  assert.ok(choices(s).some(c => c[1] === "Healing potion · 10 gold"));
   s.hp = 1; s.mana = 0; s.stamina = 0;
   choose(s, "buy-tonic");
   assert.deepEqual([s.hp, s.mana, s.stamina], [s.maxHp, 12, 10]);
   const price = shopPrice(s, "buy-relic"), before = s.gold;
-  assert.equal(choices(s).find(c => c[0] === "buy-relic")[1], relic[1], "the offer is stable during a visit");
   choose(s, "buy-relic");
   assert.equal(s.gold, before - price); assert.equal(s.bag.length, 1); assert.equal(s.affixes.length, 1);
-  assert.notEqual(choices(s).find(c => c[0] === "buy-relic")?.[1], relic[1], "an owned relic leaves the shelf");
+  assert.ok(!choices(s).some(c => c[0] === "buy-relic"), "only one relic is sold per visit");
   s.gold = 0;
   assert.throws(() => choose(s, "buy-potion"), /You need/);
   choose(s, "leave");
-  assert.ok(["road", "enemy"].includes(s.phase)); assert.equal(s.event, "");
+  assert.ok(["road", "enemy"].includes(s.phase)); assert.equal(s.event, ""); assert.deepEqual(s.shopBought, []);
+  s.phase = "road"; s.gold = 200; resolve(s, "Merchant");
+  assert.equal(shopPrice(s, "buy-potion"), 6, "prices reset on the next visit");
+  assert.ok(choices(s).some(c => c[0] === "buy-relic"), "a new visit sells a relic again");
+});
+test("saves from before the merchant load with an empty visit record", () => {
+  const old = JSON.parse(JSON.stringify(fresh("Mara", false)));
+  delete old.shopBought;
+  assert.deepEqual(validate(old).shopBought, []);
+});
+test("the update worker reloads pages in any hosting folder, not only at the site root", async () => {
+  const {readFileSync} = await import("node:fs");
+  const source = readFileSync(new URL("../scripts/cache.mjs", import.meta.url), "utf8");
+  assert.match(source, /new URL\('\.\/', location\)\.pathname/);
+  assert.doesNotMatch(source, /pathname === '\/'/);
 });

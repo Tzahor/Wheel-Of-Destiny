@@ -109,8 +109,8 @@
 ## Version 24 · A road merchant to spend gold on
 
 - A new **Merchant** wedge on the Road Wheel. It sits next to Train, appears more often the more gold you carry, and never appears when you cannot afford a potion.
-- The stall sells a healing potion (6 gold, 3 during a Golden caravan), a vigor tonic that restores health, mana and stamina (14 gold, only offered when you are not full), a moon shard (12 gold) and one relic you do not own yet. Relic prices climb with rarity from 20 gold (Common) to 260 (Divine), and the label says if the relic needs a higher level.
-- Buying keeps the stall open, so you can buy several things. Leave the stall to move on.
+- The stall sells a healing potion (6 gold, 3 during a Golden caravan), a vigor tonic that restores health, mana and stamina (14 gold, only offered when you are not full), a moon shard (12 gold) and one relic you do not own yet. Buying the same item again in one visit costs 2 gold more each time, and only one relic is sold per visit. Relic prices climb with rarity from 20 gold (Common) to 260 (Divine), and the label says if the relic needs a higher level.
+- Buying keeps the stall open, so you can buy several things. Leave the stall to move on; prices reset on your next visit.
 
 ## 1.0.0 · Playable campaign milestone
 - Added the three-region Ashen Chronicle, custom creation, branching wheel encounters, tactical combat, crafting, trade, relics, character training and prestige.

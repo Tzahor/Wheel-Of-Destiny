@@ -125,6 +125,8 @@ export interface State {
   visited: string[];
   // Achievements kept from earlier prestige journeys.
   earned: string[];
+  // Counts for the current Merchant visit as "item:times" entries: each repeat costs 2 gold more, and only one relic is sold.
+  shopBought: string[];
   // Road Wheel spins left before a lost Sovereign rematch can be tried again.
   rematchWait: number;
 }
@@ -202,7 +204,7 @@ export function fresh(name = "Alden", creation = true, prestige = 0, difficulty:
     shards: 0,
     curse: 0,
     enchanted: false,
-    visited: [], earned: [], rematchWait: 0,
+    visited: [], earned: [], shopBought: [], rematchWait: 0,
   };
 }
 export const finalBoss = "Sovereign of Ash";
@@ -526,6 +528,7 @@ function applySpin(s: State, outcome: Outcome, random: () => number) {
     return;
   }
   s.event = name;
+  if (name === "Merchant") s.shopBought = [];
   if (name === "Evolve") { startThread(s,"Evolution"); return; }
   if (name === "Train") { s.phase = "activity"; s.activity = "Training"; return; }
   if (name === "Battle") s.phase = "enemy";
@@ -536,12 +539,15 @@ function applySpin(s: State, outcome: Outcome, random: () => number) {
 const potionPrice = (s: State) => s.weather === "Golden caravan" ? 3 : 6;
 const relicPrice = (name: string) => { const i = relics.indexOf(name); return 20 + 10 * i + 5 * i * i; };
 // The relic on offer stays fixed for a visit, because steps only change when you leave.
-const merchantRelic = (s: State) => { const left = relics.filter(r => !s.bag.includes(r)); return left.length ? left[s.steps % left.length] : ""; };
+const merchantRelic = (s: State) => { if (bought(s, "buy-relic")) return ""; const left = relics.filter(r => !s.bag.includes(r)); return left.length ? left[s.steps % left.length] : ""; };
+const bought = (s: State, id: string) => Number(s.shopBought.find(x => x.startsWith(id + ":"))?.split(":")[1] ?? 0);
+const repeats = (s: State, id: string) => 2 * bought(s, id);
 export function shopPrice(s: State, id: string): number | undefined {
   switch (id) {
-    case "trade": case "buy-potion": return potionPrice(s);
-    case "buy-tonic": return 14;
-    case "buy-shard": return 12;
+    case "trade": return potionPrice(s);
+    case "buy-potion": return potionPrice(s) + repeats(s, id);
+    case "buy-tonic": return 14 + repeats(s, id);
+    case "buy-shard": return 12 + repeats(s, id);
     case "buy-relic": return merchantRelic(s) ? relicPrice(merchantRelic(s)) : undefined;
   }
 }
@@ -549,9 +555,9 @@ export function choices(s: State): [string, string][] {
   switch (s.event) {
     case "Merchant": {
       const relic = merchantRelic(s);
-      const list: [string, string][] = [["buy-potion", "Healing potion · " + potionPrice(s) + " gold"]];
-      if (s.hp < s.maxHp || s.mana < 12 || s.stamina < 10) list.push(["buy-tonic", "Vigor tonic · restore all health, mana and stamina · 14 gold"]);
-      list.push(["buy-shard", "Moon shard · 12 gold"]);
+      const list: [string, string][] = [["buy-potion", "Healing potion · " + shopPrice(s, "buy-potion") + " gold"]];
+      if (s.hp < s.maxHp || s.mana < 12 || s.stamina < 10) list.push(["buy-tonic", "Vigor tonic · restore all health, mana and stamina · " + shopPrice(s, "buy-tonic") + " gold"]);
+      list.push(["buy-shard", "Moon shard · " + shopPrice(s, "buy-shard") + " gold"]);
       if (relic) list.push(["buy-relic", relic + " (" + tiers[relics.indexOf(relic)] + (requiredLevel(relic) > s.level ? ", needs level " + requiredLevel(relic) : "") + ") · " + relicPrice(relic) + " gold"]);
       list.push(["leave", "Leave the stall"]);
       return list;
@@ -603,6 +609,7 @@ export function choose(s: State, id: string, random = Math.random) {
   switch (id) {
     case "leave":
       result = {title:"Left the stall", detail:"You pack up your purchases and walk on.", brief:true};
+      s.shopBought = [];
       break;
     case "contract":
       startThread(s, "Quest");
@@ -691,6 +698,7 @@ function buy(s: State, id: string, random: () => number) {
     default: { const name = merchantRelic(s); receive(s, name, random); title = name + " purchased"; detail = relicDescription(name, s); }
   }
   s.gold -= price;
+  s.shopBought = [...s.shopBought.filter(x => !x.startsWith(id + ":")), id + ":" + (bought(s, id) + 1)];
   return notice(s, title, "Spent " + price + " gold. " + detail, true);
 }
 export function powerCost(s: State, control = 0) {

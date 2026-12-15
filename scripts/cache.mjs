@@ -46,8 +46,9 @@ self.addEventListener('activate', event => event.waitUntil((async () => {
   await clients.claim();
   // Navigation fetches wait for activation. Dispatch them without holding activation open.
   void Promise.allSettled(windows.filter(client => {
-    const url = new URL(client.url);
-    return url.pathname === '/' || url.pathname === '/index.html';
+    // The game's own folder, so this also works when hosted in a subfolder such as /Wheel-Of-Destiny/.
+    const url = new URL(client.url), home = new URL('./', location).pathname;
+    return url.pathname === home || url.pathname === home + 'index.html';
   }).map(async client => {
     try {
       if (await client.navigate(client.url)) return;

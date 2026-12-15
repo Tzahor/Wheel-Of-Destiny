@@ -71,7 +71,7 @@ export const paths: Outcome[] = [
   { name: "Evolve", weight: 4, icon: "star", color: "#68527e", rarity: "Epic",
     detail: "Evolve once into a form of your race. Every form grants a permanent bonus to Power, wards, Luck or health, and rarer forms grant more. Leaves the wheel after you evolve." },
   { name: "Merchant", weight: 4, icon: "coin", color: "#8a6a2f", rarity: "Uncommon",
-    detail: "A road merchant sells potions, tonics, moon shards and one relic. Appears more often the more gold you carry, and never when you cannot afford a potion." },
+    detail: "A road merchant sells potions, tonics, moon shards and one relic per visit. Repeat purchases cost 2 gold more each. Appears more often the more gold you carry, and never when you cannot afford a potion." },
   { name: "Train", weight: 18, icon: "spark", color: "#54694a", rarity: "Uncommon",
     detail: "Practice one attribute. Your current rank is the lowest possible result." },
 ];

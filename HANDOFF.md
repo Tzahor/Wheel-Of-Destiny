@@ -33,6 +33,7 @@ The owner plays on a Galaxy S25 Ultra through the installed web app called **Des
 - One-time owner setup: repository Settings, Pages, Build and deployment, Source = **GitHub Actions**. The repository must be public on the free plan.
 - Live address: `https://tzahor.github.io/Wheel-Of-Destiny/` (confirm after the first run).
 - Every release afterwards: commit, ask the owner, `git push`. Watch the run under the repository's Actions tab (about 1 to 2 minutes). Players get the existing in-game update flow (`src/updates.ts`: the service worker installs, a "Maintenance in progress" dialog shows, the page reloads).
+- Pages serves files with a 10-minute cache, so a new release can take up to about 10 minutes after the run turns green to reach a phone. The update worker (`scripts/cache.mjs`) finds the game's own folder from its address, so the reload after an update works in a subfolder (checked in Edge with an old build that hung on the "Maintenance in progress" box and the fixed build that reloaded).
 - Pages is static hosting: there is no server, so the global ranking ladder and cloud save restore (`/api/...`) do not work there; the game reports "Couldn't reach the leaderboard" and keeps saving on the device. A new address also has its own browser storage, so move heroes once with Export/Import in Save slots.
 
 ### Private phone test copy (Claude artifact)
@@ -83,7 +84,7 @@ For quick phone tests without Codex. It has no offline play and its saves are se
 - Heroes whose five rolled attributes (Strength, Intelligence, Speed, Durability, Combat mastery) add up to 20 or less (about 1 in 6) start with +2 skill points and +1 potion (`underdog()`).
 - Training Wheel skips attributes already at base rank 15.
 - Tempering: 15 gold, then +5 gold each time (`temperCost`).
-- Merchant (road wedge before Train): weight 4 plus 1 per 10 gold carried (max +10); filtered out when gold is below a potion's price. Choices come from `choices()` in `engine.ts`; prices from `shopPrice()`. Potion 6 (3 in a Golden caravan), vigor tonic 14 (hidden when full), moon shard 12, one unowned relic (index `steps % unowned count`, stable for the visit) at 20 + 10i + 5i² gold for relic index i. Purchases do not advance the road; "Leave the stall" does. No new State fields.
+- Merchant (road wedge before Train): weight 4 plus 1 per 10 gold carried (max +10); filtered out when gold is below a potion's price. Choices come from `choices()` in `engine.ts`; prices from `shopPrice()`. Potion 6 (3 in a Golden caravan), vigor tonic 14 (hidden when full), moon shard 12, one unowned relic (index `steps % unowned count`) at 20 + 10i + 5i² gold for relic index i, sold once per visit. Each repeat purchase of the same potion, tonic or shard costs 2 gold more. `State.shopBought` holds "item:times" entries for the current visit; it resets when you land on Merchant and when you leave, and older saves get `[]` in `save.ts`. Purchases do not advance the road; "Leave the stall" does.
 - When every relic is owned, Treasure offers Royal purse (30 gold), Moon shard cache (3 shards) or Master smith (free temper).
 
 ### Campaign and post-game
