@@ -1,6 +1,7 @@
 import { steps, record, powers, originWheel } from "../src/origin.ts";
 import { attributes, hasPerk } from "../src/attributes.ts";
 import { powerByName } from "../src/armory.ts";
+import { enemyDamage } from "../src/enemies.ts";
 import { register, rankings } from "../src/ladder.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -21,6 +22,8 @@ import {
   potionHeal,
   prestigeHero,
   boonOffer,
+  foeDamageRange,
+  damageBonus,
 } from "../src/engine.ts";
 import { die, select, spans, landing } from "../src/wheel.ts";
 import { save, read, validate, key } from "../src/save.ts";
@@ -1143,4 +1146,23 @@ test("the developer lock stores only a hash and rejects wrong passwords", async 
   assert.equal(await checkDevPassword("not the password"), false);
   assert.equal(await hashPassword("a password"), await hashPassword("a password"));
   assert.notEqual(await hashPassword("a password"), await hashPassword("another one"));
+});
+
+test("battle button damage ranges match what Cast really deals against weak, resistant and neutral foes", () => {
+  for (const foe of ["Briar Hound", "Wandering Wraith", "Ironroot Colossus"]) {
+    const make = () => ({ ...fresh("Scout", false), phase: "fight", foe, enemyHp: 500, enemyMax: 500, mana: 12, hp: 80, maxHp: 80 });
+    const hitDraws = foe.includes("Wraith") ? 2 : 1; // a Wraith gives spells advantage, so the hit die draws twice
+    const magic = attributes(make()).magic + damageBonus(make());
+    const [low, high] = foeDamageRange(make(), "magic", magic + 1, magic + 10);
+    const dealt = (damageDie) => {
+      const hero = make();
+      fight(hero, "magic", sequence(...Array(hitDraws).fill(0), damageDie));
+      return hero.lastDealt - enemyDamage(foe, "magic", 2); // Cast also sets a burn that ticks the same turn
+    };
+    assert.equal(dealt(0), low, foe + " lowest roll");
+    assert.equal(dealt(0.999), high, foe + " highest roll");
+  }
+  const boss = { ...fresh("Scout", false), phase: "fight", foe: "The Hollow Warden", enemyHp: 40, enemyMax: 40, difficulty: "Hard" };
+  assert.deepEqual(foeDamageRange(boss, "physical", 1, 500), [1, 12], "boss hit cap applies");
+  assert.deepEqual(foeDamageRange({ ...boss, enemyHp: 5 }, "physical", 8, 20), [5, 5], "never more than the health left");
 });

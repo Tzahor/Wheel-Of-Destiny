@@ -9,7 +9,7 @@ import { activityTitle, rankOf } from "./adventure.ts";
 import { rankNames, rankTier } from "./ranks.ts";
 import { escapeText as esc } from "./markup.ts";
 import { stageTitle, characterRolls } from "./origin.ts";
-import { isBoss, damageBonus, gear, finalBoss, heavyTurn, enraged, shopPrice, castCost, boonOffer } from "./engine.ts";
+import { isBoss, damageBonus, gear, finalBoss, heavyTurn, enraged, shopPrice, castCost, boonOffer, foeDamageRange } from "./engine.ts";
 import { catalog } from "./catalog.ts";
 import { rankings, register, score, publishCharacter, globalRankings } from "./ladder.ts";
 import { weaknessDescription } from "./weakness.ts";
@@ -555,19 +555,24 @@ function encounterCard() {
       const pct = enemyDamage(s.foe, type, 100) - 100;
       return pct ? ' <em class="chip ' + (pct > 0 ? "weak" : "resist") + '">' + (pct > 0 ? "+" : "−") + Math.abs(pct) + "%</em>" : "";
     };
+    // Damage each attack deals if it lands, against this foe (a critical hit doubles it).
+    const stats = attributes(s);
+    const span = ([a, b]: [number, number]) => " · " + (a === b ? a : a + "–" + b);
+    const powerSpan = (name: string, strength: number) => {
+      const g = powerByName.get(name);
+      if (!g) return "";
+      const extra = g.effect === "burst" || (g.effect === "sunder" && isBoss(s.foe)) || (g.effect === "drain" && s.hp * 2 <= s.maxHp) ? g.amount : 0;
+      const base = stats.magic + strength + extra;
+      return span(foeDamageRange(s, "magic", base + 1, base + 12));
+    };
+    const cost = (control?: number) => (s.cooldown ? " · " + plural(s.cooldown, "turn") : " · " + powerCost(s, control) + " mana");
     actions =
       [
-        ["strike", "Strike · physical", matchup("physical")],
-        ...(!s.origin || s.traits[9] ? [["magic", "Cast · magic · " + castCost(s) + " mana", matchup("magic")]] : []),
-        ...gifts.map((p, i) => [
-          "gift-" + i,
-          p.name +
-            (s.cooldown
-              ? " · " + plural(s.cooldown, "turn")
-              : " · " + powerCost(s, p.control) + " mana"),
-        ]),
+        ["strike", "Strike · physical" + span(foeDamageRange(s, "physical", stats.attack + damageBonus(s) + 1, stats.attack + damageBonus(s) + 6)), matchup("physical")],
+        ...(!s.origin || s.traits[9] ? [["magic", "Cast · magic · " + castCost(s) + " mana" + span(foeDamageRange(s, "magic", stats.magic + damageBonus(s) + 1, stats.magic + damageBonus(s) + 10)), matchup("magic")]] : []),
+        ...gifts.map((p, i) => ["gift-" + i, p.name + cost(p.control) + powerSpan(p.name, p.strength)]),
         ...(s.traits[9] && !gifts.some((p) => p.name === s.traits[9])
-          ? [["skill", s.traits[9] + (s.cooldown ? " · " + plural(s.cooldown, "turn") : " · " + powerCost(s) + " mana")]]
+          ? [["skill", s.traits[9] + cost() + powerSpan(s.traits[9], 0)]]
           : []),
         ["guard", heavyTurn(s) ? "Guard · brace and counter" : "Guard · +4 mana"],
         ["dodge", "Dodge · 3 stamina · next hit crits"],

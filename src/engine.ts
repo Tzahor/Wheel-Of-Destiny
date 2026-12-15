@@ -743,6 +743,12 @@ export const heavyTurn = (s: State) => enraged(s) ? s.turn % 2 === 1 : s.turn % 
 const bossHitCap = 0.3;
 // Tuning: boss heavy blows scale by this, and a brace lets this share of a heavy blow through.
 const bossHeavyScale = 1.5, braceKeeps = 0.3;
+// What a blow whose base damage runs from low to high does to the current foe: weakness or resistance,
+// the boss hit cap and the health the foe has left, exactly as fight() applies them. The battle buttons show this.
+export function foeDamageRange(s: State, type: "physical" | "magic", low: number, high: number): [number, number] {
+  const fit = (n: number) => Math.min(enemyDamage(s.foe, type, n), s.enemyHp, toughBoss(s) ? Math.ceil(s.enemyMax * bossHitCap) : Infinity);
+  return [fit(low), fit(high)];
+}
 export function fight(s: State, action: string, random = Math.random) {
   if (s.phase !== "fight") throw Error("No active battle");
   const stats = attributes(s);

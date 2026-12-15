@@ -124,6 +124,10 @@
 
 - With Quick results on (the default since Version 25), a rolled weapon skipped its picture and description and went straight to weapon mastery. Weapons now always open their window, and so does every character creation roll. Quick results still turns ordinary road results into short messages.
 
+## Version 27 · Damage ranges on the battle buttons
+
+- Strike, Cast and every power now show the damage they deal if they land, for example "Strike · physical · 36–39". The range already includes your relic bonus, the foe's weakness or resistance, the boss hit cap and the health the foe has left. A critical hit doubles it, and a Strike can still miss.
+
 ## 1.0.0 · Playable campaign milestone
 - Added the three-region Ashen Chronicle, custom creation, branching wheel encounters, tactical combat, crafting, trade, relics, character training and prestige.
 - Added illustrated desktop and touch layouts, synthesized sound, configurable motion and independent volume controls.
