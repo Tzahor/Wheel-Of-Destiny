@@ -46,6 +46,15 @@ try {
       ? { executablePath: process.env.BROWSER_PATH }
       : { channel: "msedge" },
   );
+  // Result popups are the default flow under test; the quick-results setting is on by default, so start every context with it off unless a test saves its own settings.
+  const popupsOn = () => { if (!localStorage.getItem("fate-settings")) localStorage.setItem("fate-settings", JSON.stringify({ quick: false })); };
+  const keepPopups = (b) => {
+    const newContext = b.newContext.bind(b);
+    b.newContext = async (options) => { const context = await newContext(options); await context.addInitScript(popupsOn); return context; };
+    b.newPage = async (options) => (await b.newContext(options)).newPage();
+    return b;
+  };
+  keepPopups(browser);
   mkdirSync("qa", { recursive: true });
   const desktop = await browser.newContext({
       viewport: { width: 1440, height: 960 },
@@ -176,7 +185,7 @@ try {
   await assertPhoneLayout(m);
   await click("menu",m);
   await click("open:Changelog",m);
-  assert.match(await m.locator(".release-notes[open] summary").innerText(),/Version 24/);
+  assert.match(await m.locator(".release-notes[open] summary").innerText(),/Version 25/);
   const oldest=m.locator(".release-notes").filter({hasText:"Version 14"});
   await oldest.locator("summary").click();
   assert.match(await oldest.locator("ul").innerText(),/confirmation/);
@@ -210,7 +219,7 @@ try {
     ["Firefox", firefox, 1024],
     ["WebKit", webkit, 393],
   ]) {
-    const other = await engine.launch({ timeout: 15000 });
+    const other = keepPopups(await engine.launch({ timeout: 15000 }));
     try {
       const page = await other.newPage({
         viewport: { width, height: 900 },
@@ -241,7 +250,7 @@ try {
     }
   }
   const animated = await browser.newPage({ reducedMotion:"no-preference" });
-  await animated.addInitScript(() => localStorage.setItem("fate-settings", JSON.stringify({duration:0.3, reduced:false, mute:true})));
+  await animated.addInitScript(() => localStorage.setItem("fate-settings", JSON.stringify({duration:0.3, reduced:false, mute:true, quick:false})));
   await animated.goto(url);
   const roll = async probability => {
     await animated.evaluate(n => Math.random = () => n, probability);
@@ -497,9 +506,12 @@ try {
   assert.equal(await portrait.evaluate(async img=>{await img.decode();return img.naturalWidth;}),224);
   await winnerView.close();await click("close",campaign);
   await click("prestige", campaign);
+  await click("prestige-boon:Heirloom", campaign);
   assert.equal((await state(campaign)).prestige, 0, "prestige asks before resetting");
   await click("confirm-yes", campaign);
   assert.equal((await state(campaign)).prestige, 1);
+  assert.deepEqual((await state(campaign)).boons, ["Heirloom"]);
+  assert.equal((await state(campaign)).bag.length, 1, "the Heirloom boon grants a relic");
   const interrupted = await browser.newPage();
   await interrupted.goto(url);
   await interrupted.locator('[data-act="spin"]').waitFor();

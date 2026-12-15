@@ -9,14 +9,14 @@ import { activityTitle, rankOf } from "./adventure.ts";
 import { rankNames, rankTier } from "./ranks.ts";
 import { escapeText as esc } from "./markup.ts";
 import { stageTitle, characterRolls } from "./origin.ts";
-import { isBoss, damageBonus, gear, finalBoss, heavyTurn, enraged, shopPrice } from "./engine.ts";
+import { isBoss, damageBonus, gear, finalBoss, heavyTurn, enraged, shopPrice, castCost, boonOffer } from "./engine.ts";
 import { catalog } from "./catalog.ts";
 import { rankings, register, score, publishCharacter, globalRankings } from "./ladder.ts";
 import { weaknessDescription } from "./weakness.ts";
 import { originChoices, rankAdjustment, steps, record, powers, racialBonus } from "./origin.ts";
 import { powerCost } from "./engine.ts";
 import { saleItems, bulkSell, confirmRelicSale, weaponSalePrice, relicSalePrice, equipOwnedWeapon, relicDescription, affix, requiredLevel, manage, setBonus, temperCost } from "./inventory.ts";
-import { attributes, attributeEffect, attributeGuide } from "./attributes.ts";
+import { attributes, attributeEffect, attributeGuide, perks } from "./attributes.ts";
 import gameStyles from "./style.css?inline";
 import {
   fresh, continueJourney, rematchReady, achievements, prestigeHero, potionHeal,
@@ -282,7 +282,7 @@ function spellRows() {
   if (s.origin && !s.traits[9]) return "";
   const stats = attributes(s);
   const cast = stats.magic + damageBonus(s);
-  return row("Cast damage", (cast + 1) + "–" + (cast + 10) + " · never misses · 3 mana") +
+  return row("Cast damage", (cast + 1) + "–" + (cast + 10) + " · never misses · " + castCost(s) + " mana") +
     powers(s.rolls).map(p => {
       const g = powerByName.get(p.name);
       if (!g) return "";
@@ -322,7 +322,7 @@ function guide() {
     ["Magic","Adds to the damage roll for basic casts and learned powers. Spells never miss; the D20 only decides critical hits."],
     ["Critical","Each point adds one critical face to the D20 for strikes and basic casts. Critical Damage is the multiplier."],
     ["Armor and Resistance","Armor reduces incoming damage every turn. Resistance reduces heavy blows further."],
-    ["Dodge","Adds to your D20 when you take the Dodge action."],
+    ["Dodge","Adds to your D20 when you take the Dodge action. A successful dodge avoids the blow and makes your next Strike or Cast a critical hit."],
     ["Luck","Improves vault checks and the odds of rarer relics."],
     ["Wisdom","Every 2 Wisdom above 10 add 1 to your vault check."],
     ["Charisma","Every 2 Charisma above 10 earn 1 extra XP for guiding a pilgrim."],
@@ -547,6 +547,7 @@ function encounterCard() {
       heavyTurn(s)
         ? "The enemy draws back for a heavy blow. Guard to brace and counter."
         : enraged(s) ? "Your foe is enraged and presses the attack." : "Your foe advances. Choose your next move.";
+    if (s.edge) story += " You have the edge: your next Strike or Cast is a critical hit.";
     story += " " + affinityText(s.foe);
     const matchup = (type: "physical" | "magic") => {
       const pct = enemyDamage(s.foe, type, 100) - 100;
@@ -555,7 +556,7 @@ function encounterCard() {
     actions =
       [
         ["strike", "Strike · physical", matchup("physical")],
-        ...(!s.origin || s.traits[9] ? [["magic", "Cast · magic · 3 mana", matchup("magic")]] : []),
+        ...(!s.origin || s.traits[9] ? [["magic", "Cast · magic · " + castCost(s) + " mana", matchup("magic")]] : []),
         ...gifts.map((p, i) => [
           "gift-" + i,
           p.name +
@@ -567,7 +568,7 @@ function encounterCard() {
           ? [["skill", s.traits[9] + (s.cooldown ? " · " + plural(s.cooldown, "turn") : " · " + powerCost(s) + " mana")]]
           : []),
         ["guard", heavyTurn(s) ? "Guard · brace and counter" : "Guard · +4 mana"],
-        ["dodge", "Dodge · 3 stamina"],
+        ["dodge", "Dodge · 3 stamina · next hit crits"],
         ["potion", "Heal " + potionHeal(s) + " · " + plural(s.potions, "potion")],
       ]
         .map(([id, l, chip = ""]) =>
@@ -575,7 +576,7 @@ function encounterCard() {
             esc(l) + chip,
             "fight:" + id,
             id === "strike" ? "primary" : "quiet",
-            (id === "magic" && s.mana < 3) ||
+            (id === "magic" && s.mana < castCost(s)) ||
               ((id === "skill" || id.startsWith("gift-")) &&
                 (s.cooldown > 0 ||
                   s.mana <
@@ -1020,6 +1021,11 @@ function show(page: string, detail?: string, combatResult = false) {
         ),
       )
       .join("");
+  } else if (page === "Choose a boon") {
+    body = "<p>Take one permanent boon into prestige " + (s.prestige + 1) + ". It stays with every later prestige journey.</p>" +
+      (s.boons.length ? "<p>Your boons so far: " + s.boons.join(", ") + ".</p>" : "") +
+      boonOffer(s).map(([name, text]) => '<div class="row"><span>' + name + "<small>" + text + "</small></span>" + btn("Take it", "prestige-boon:" + name, "quiet") + "</div>").join("") +
+      btn("Cancel", "close");
   } else if (page === "Skill tree") {
     body =
       "<p>" +
@@ -1040,7 +1046,9 @@ function show(page: string, detail?: string, combatResult = false) {
             btn("Train +1", "train:" + k, "quiet", s.skill ? "" : "disabled") +
             "</div>",
         )
-        .join("");
+        .join("") +
+      "<h3>Perks</h3>" +
+      perks.map((p) => row(p.name + " · " + (s[p.skill] >= p.at ? "unlocked" : "at " + p.at + " points") + "<small>" + p.text + "</small>", "")).join("");
   } else if (page === "World map") {
     body =
       regions
@@ -1123,7 +1131,7 @@ function show(page: string, detail?: string, combatResult = false) {
       "> Reduce motion</label>" +
       '<label class="check"><input type="checkbox" data-pref="quick" ' +
       (prefs.quick ? "checked" : "") +
-      "> Quick results<small>Ordinary results appear as a short message instead of a window. Rare finds, ranks and fights still open one.</small></label>";
+      "> Quick results<small>Ordinary results and road stops that open their own choices appear as a short message instead of a window. Rare finds, ranks and fights still open one. On by default.</small></label>";
   } else if (page === "Save slots") {
     body =
       "<p>Progress saves after every action. Each slot holds one chronicle.</p>" +
@@ -1329,7 +1337,7 @@ async function spin() {
         : "Wheel result";
     // Battle only leads to the enemy wheel, so turn that wheel straight away.
     if (phaseBefore === "road" && s.phase === "enemy") battleChain = true;
-    else if (page === "Wheel result" && prefs.quick && plainResult() && !heroNext) {
+    else if (page === "Wheel result" && prefs.quick && !heroNext && (plainResult() || (phaseBefore === "road" && s.phase === "choice"))) {
       render();
       flash(s.last + (description ? " · " + description : ""));
     } else {
@@ -1352,7 +1360,7 @@ async function spin() {
 }
 let battleChain = false,
   heroNext = false;
-// A result with no rarity, relic or rank to celebrate; the quick setting shows it as a toast.
+// A result with no rarity, relic or rank to celebrate; the quick setting shows it as a toast. A road stop that opens its own choice card skips the popup too, since the card says the same thing.
 function plainResult() {
   return !s.lastRank && !relics.includes(s.last) && (!lastRarity || lastRarity === "Common");
 }
@@ -1563,13 +1571,17 @@ async function act(a: string) {
     continueJourney(s);
   } else if (cmd === "prestige") {
     if (s.phase !== "ending" && !(s.campaignWon && s.phase === "road")) return;
+    show("Choose a boon");
+    return;
+  } else if (cmd === "prestige-boon") {
+    if (s.phase !== "ending" && !(s.campaignWon && s.phase === "road")) return;
     askFirst(
       "A prestige journey starts " + s.name + " again at level 1 with a new character roll. Level, gold, items, relics and ranks reset. " +
         "Your name, difficulty, Permadeath choice, achievements and bestiary carry over. Prestige " + (s.prestige + 1) + " adds +" + (s.prestige + 1) +
-          " to your five starting attributes (up to rank 15) and unlocks the Celestial race.",
+          " to your five starting attributes (up to rank 15), unlocks the Celestial race and grants the boon " + arg + ".",
       "Begin prestige journey " + (s.prestige + 1),
       () => {
-        s = prestigeHero(s);
+        s = prestigeHero(s, arg);
         screen = "";
         close();
         persist();

@@ -184,6 +184,10 @@ export const powerList: Power[] = schools.flatMap(([effect, names]) =>
     const amount =
       name === "Iron skin"
         ? 12
+        : name === "Heart lantern"
+          ? 12
+          : name === "Aether current"
+            ? 6
         : name === "Frost bind"
           ? 8
           : name === "Life siphon"

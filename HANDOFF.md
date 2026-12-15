@@ -1,6 +1,6 @@
 # Wheel of Destiny: handoff notes
 
-Read this before changing anything. It records what was done, why, and how the project is set up, so nobody has to explain it again. Last updated 2026-12-15, after the Version 24 Merchant (live on GitHub Pages; the older ChatGPT-hosted copy is still on Version 22).
+Read this before changing anything. It records what was done, why, and how the project is set up, so nobody has to explain it again. Last updated 2026-12-15, after the Version 25 round (dodge, perks, boons, popups) and the Version 24 Merchant (live on GitHub Pages; the older ChatGPT-hosted copy is still on Version 22).
 
 Other docs in this folder: `AGENTS.md` (house rules), `CHANGELOG.md` (what players see), `PROGRESS.md` (milestone log), `ARCHITECTURE.md`, `GAME_DESIGN.md`, `TESTING.md`.
 
@@ -57,15 +57,19 @@ For quick phone tests without Codex. It has no offline play and its saves are se
 
 - Vite + TypeScript PWA, no framework. UI is HTML strings in `src/main.ts` (`btn()`, `row()`, `stat()`, `esc()`, `prose()`, dialogs via `show(page)`, actions via `data-act`). Pure game rules live in `src/engine.ts` and friends.
 - Saves: localStorage `fatebound-v1-<slot>`, validated and migrated in `src/save.ts`. **Every new State field needs a default in `save.ts` for old saves** (see `earned`, `rematchWait`).
-- Checks for any gameplay change (AGENTS.md): `npm test` (55 engine tests), `npm run build`, `npm run test:e2e` (Edge + Firefox + WebKit via playwright-core). Record milestones in `PROGRESS.md` and player-facing changes in `CHANGELOG.md` (Version 24 section).
+- Checks for any gameplay change (AGENTS.md): `npm test` (61 engine tests), `npm run build`, `npm run test:e2e` (Edge + Firefox + WebKit via playwright-core). Record milestones in `PROGRESS.md` and player-facing changes in `CHANGELOG.md` (Version 25 section).
 - Balance: `node --experimental-strip-types scripts/simulate.mjs [campaigns] [seed]` plays whole campaigns through the engine with several player policies (env `DIFF=Hard,Brutal` and `POL=naive,smart` filter). Read the GAP between `naive` (strike, drink under 40% HP) and `smart` (guard on the telegraph, heal on a safe turn): if it is near zero, defense does not matter.
 - **Line endings:** most files are CRLF (`engine.ts`, `content.ts`, `origin.ts`, `style.css`, `tests/*.mjs`, `CHANGELOG.md`, ...); `src/main.ts` and `PROGRESS.md` are LF. Git Bash `sed -i` silently strips CRLF. Edit with the Edit tool or Python using `newline=''`.
 
-## 5. Game rules as they stand (Version 24)
+## 5. Game rules as they stand (Version 25)
 
 ### Combat
 - **Telegraph:** the enemy telegraphs a heavy blow every third turn (`heavyTurn(s)` in `engine.ts`, also used by the battle card). Hard/Brutal bosses (guardians and the Sovereign) are **enraged** below half health and telegraph every other turn.
-- **Guard** on a heavy turn braces: that blow is cut by 70% (`braceKeeps` = 0.3) and you counter for half a strike. On other turns it only restores mana and stamina. **Dodge** (3 stamina, D20 vs 12) avoids any blow outright but never counters.
+- **Guard** on a heavy turn braces: that blow is cut by 70% (`braceKeeps` = 0.3) and you counter for half a strike. On other turns it only restores mana and stamina. **Dodge** (3 stamina, D20 vs 12) avoids any blow outright and, on success, sets `State.edge`: the next Strike or Cast is a guaranteed critical hit (the edge resets when a new fight starts). The simulator `dodger` policy now wins about 79% of Hard Sovereign attempts, up from roughly the plain-striking rate.
+- **Skill perks** (`perks` in `attributes.ts`, unlocked by the raw `power`, `luck` and `wards` values at 5 and 10): Arcane focus (Cast and powers cost 1 less), Executioner (+2 critical faces), Lucky draught (potions heal 40%), Fortune's purse (+25% battle gold), Stalwart (+2 resistance), Iron brace (brace keeps 20%).
+- **Prestige boons** (`boons`, `boonOffer`, `prestigeHero(s, boon)` in `engine.ts`): three offered per prestige, rotating through six; `State.boons` carries every boon taken and `prestigeHero` re-applies them all to the new hero. The UI page is "Choose a boon", then the usual confirmation.
+- **Quick results** is on by default (`audio.ts`; saved settings still win). It also skips the popup for a road stop that opens its own choice card. `tests/browser.mjs` starts each browser context with quick results off so the popup flow stays under test.
+- Heart lantern heals 12 and Aether current restores 6 mana (special amounts in `armory.ts`).
 - Bosses on **Hard and Brutal only** (`toughBoss` in `engine.ts`; Easy bosses are plain fights with the ordinary telegraph): heavy blows x1.5 (`bossHeavyScale`), a brace lets 30% of a heavy blow through, and no single hit takes more than 30% of their health (`bossHitCap`). Road monsters are uncapped.
 - **Spells never miss or graze** (Cast and powers skip the hit roll; the D20 only rolls crits). Cast is D10 + Magic + relic + temper + enchant for 3 mana; a power is D12 + Magic + its strength. Weaknesses apply, so Cast is the tool against physical-resistant monsters. `spellRows()` in `main.ts` shows these ranges.
 - Hit roll: D20 + half Attack (spells: full Magic) against enemy defense = 13 + region + difficulty step (+1 for guardians). Damage uses full Attack.
@@ -120,6 +124,6 @@ For quick phone tests without Codex. It has no offline play and its saves are se
 - Real-phone testing of Version 22 on the live site.
 - Balance after Version 23 (150 simulated campaigns per cell, seed 7), Sovereign win per attempt, plain striking vs telegraph-aware: Easy 75% vs 100%, Hard 49% vs 86%, Brutal 12% vs 14% (deaths per campaign 22.8 vs 8.4). Tuning knobs: `bossHeavyScale`, `braceKeeps`, `bossHitCap` in `engine.ts`. Open calls for the owner: Brutal is rough for everyone, and Hard may punish players who ignore the telegraph.
 - Magic audit (Version 23 round): all 100 powers work in combat and the Cast and power buttons, costs and cooldown show correctly. But about half of all heroes (205 of 400 sampled) roll no powers, so they have no Cast at all and fight with Strike only (they still beat physical-resistant monsters, which just take about twice as long: about 3.3 turns against 1.8). Basic Cast averaged 13 damage against 34 for Strike before spells were made to always land (Version 23). A caster who spends powers sensibly matches a Strike-only player on Hard (89% vs 88% Sovereign wins) and does worse on Brutal (6% vs 11%). Cast and power damage is now shown on Character and Inventory. After the change, casters kill physical-resistant monsters in about 2.0 turns instead of 3.4 (simulator, `arcane` policy), but Strike is still better against bosses and neutral monsters, so Sovereign win rates did not move. Simulator flags: `CASTERS=1`, `NOPOWER=1`, `FOES=1`, policies `mage` and `magecast`.
-- Not yet addressed from the playtest round: magic and mana have no real role (Cast does about half a strike), the skill tree has one sensible pick, gold sinks were added as the Merchant (Version 24; more could follow: reroll, repair, buff items), prestige is only +1 attributes, and each spin costs 2-4 popups.
+- Playtest round status: gold sinks (Merchant, Version 24), Dodge, skill perks, prestige boons, quick results and the two weak utility powers are done (Version 25). Still open: magic is not clearly better than Strike against bosses, and Brutal is hard for everyone (owner call). More gold sinks could follow: reroll, repair, buff items.
 - Not playtested by the agents: phone layouts, crafting and selling, permadeath.
 - Small known oddities left as-is: effective ranks can exceed 15 through racial bonuses (the meter caps the display).

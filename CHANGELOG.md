@@ -112,6 +112,14 @@
 - The stall sells a healing potion (6 gold, 3 during a Golden caravan), a vigor tonic that restores health, mana and stamina (14 gold, only offered when you are not full), a moon shard (12 gold) and one relic you do not own yet. Buying the same item again in one visit costs 2 gold more each time, and only one relic is sold per visit. Relic prices climb with rarity from 20 gold (Common) to 260 (Divine), and the label says if the relic needs a higher level.
 - Buying keeps the stall open, so you can buy several things. Leave the stall to move on; prices reset on your next visit.
 
+## Version 25 · Dodge, skill perks, prestige boons and fewer popups
+
+- **Dodge now has a job.** A successful dodge avoids the blow and gives you the edge: your next Strike or Cast is a guaranteed critical hit. A failed dodge still costs the stamina and gives nothing.
+- **Skill perks.** Each skill unlocks perks at 5 and 10 points. Blademastery: Arcane focus (Cast and powers cost 1 less mana) and Executioner (+2 critical faces). Star reading: Lucky draught (potions heal 40% instead of 30%) and Fortune's purse (battles pay 25% more gold). Iron ward: Stalwart (+2 resistance) and Iron brace (a brace lets only 20% of a heavy blow through). The Skill tree page lists them.
+- **Prestige boons.** Beginning a prestige journey now lets you take one of three permanent boons: Heirloom (start with a relic), Veteran (2 skill points), Windfall (60 gold), Apothecary (4 potions), Moon-touched (8 moon shards) or Star-touched (2 luck). Boons stack across prestiges.
+- **Fewer popups.** Quick results is now on by default for new players: ordinary results, and road stops that open their own choices, show a short message instead of a window. Rare finds, ranks and fights still open one. You can turn it off in Settings.
+- **Stronger utility powers.** Heart lantern now heals 12 and Aether current restores 6 mana, so they pay for themselves.
+
 ## 1.0.0 · Playable campaign milestone
 - Added the three-region Ashen Chronicle, custom creation, branching wheel encounters, tactical combat, crafting, trade, relics, character training and prestige.
 - Added illustrated desktop and touch layouts, synthesized sound, configurable motion and independent volume controls.

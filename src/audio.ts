@@ -5,7 +5,7 @@ export const prefs = {
   mute: false,
   reduced: matchMedia("(prefers-reduced-motion:reduce)").matches,
   duration: 2.4,
-  quick: false,
+  quick: true,
 };
 try {
   const saved = JSON.parse(localStorage.getItem("fate-settings") || "{}");

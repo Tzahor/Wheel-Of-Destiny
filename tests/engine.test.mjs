@@ -1,5 +1,6 @@
 import { steps, record, powers, originWheel } from "../src/origin.ts";
-import { attributes } from "../src/attributes.ts";
+import { attributes, hasPerk } from "../src/attributes.ts";
+import { powerByName } from "../src/armory.ts";
 import { register, rankings } from "../src/ladder.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -15,6 +16,11 @@ import {
   choices,
   shopPrice,
   isBoss,
+  castCost,
+  powerCost,
+  potionHeal,
+  prestigeHero,
+  boonOffer,
 } from "../src/engine.ts";
 import { die, select, spans, landing } from "../src/wheel.ts";
 import { save, read, validate, key } from "../src/save.ts";
@@ -1072,12 +1078,61 @@ test("the road merchant sells goods, raises repeat prices, sells one relic per v
 });
 test("saves from before the merchant load with an empty visit record", () => {
   const old = JSON.parse(JSON.stringify(fresh("Mara", false)));
-  delete old.shopBought;
-  assert.deepEqual(validate(old).shopBought, []);
+  delete old.shopBought; delete old.edge; delete old.boons;
+  const loaded = validate(old);
+  assert.deepEqual([loaded.shopBought, loaded.edge, loaded.boons], [[], false, []]);
 });
 test("the update worker reloads pages in any hosting folder, not only at the site root", async () => {
   const {readFileSync} = await import("node:fs");
   const source = readFileSync(new URL("../scripts/cache.mjs", import.meta.url), "utf8");
   assert.match(source, /new URL\('\.\/', location\)\.pathname/);
   assert.doesNotMatch(source, /pathname === '\/'/);
+});
+
+const sequence = (...values) => () => (values.length ? values.shift() : 0.5);
+test("a successful dodge gives the next strike a guaranteed critical hit", () => {
+  const hero = { ...fresh("Scout", false), phase: "fight", foe: "Briar Hound", enemyHp: 500, enemyMax: 500, stamina: 10, hp: 80, maxHp: 80 };
+  fight(hero, "dodge", sequence(0.99, 0.5));
+  assert.equal(hero.edge, true, "a dodge that beats 12 earns the edge");
+  const before = hero.enemyHp;
+  fight(hero, "strike", sequence(0, 0.5, 0.5)); // a natural 1 would normally miss
+  assert.equal(hero.edge, false, "the edge is spent by the next strike");
+  assert.ok(before - hero.enemyHp > 0);
+  assert.ok(hero.log.some((line) => /critical hit/.test(line)));
+  fight(hero, "dodge", sequence(0, 0, 0.5)); // a fast hero rolls twice and keeps the better die, so both are low
+  assert.equal(hero.edge, false, "a failed dodge earns nothing");
+});
+test("skill perks unlock at 5 and 10 points and change combat, potions and gold", () => {
+  const base = { ...fresh("Scout", false), power: 0, luck: 0, wards: 0 };
+  const at = (skill, n) => ({ ...base, [skill]: n });
+  assert.equal(castCost(base), 3);
+  assert.equal(castCost(at("power", 5)), 2); assert.equal(powerCost(at("power", 5), 0), 2);
+  assert.equal(attributes(at("power", 10)).critical, attributes(at("power", 9)).critical + 2);
+  assert.ok(potionHeal(at("luck", 5)) > potionHeal(at("luck", 4)));
+  assert.equal(attributes(at("wards", 5)).resistance, attributes(at("wards", 4)).resistance + 2);
+  assert.ok(hasPerk(at("wards", 10), "Iron brace") && !hasPerk(at("wards", 9), "Iron brace"));
+  const killGold = (hero) => {
+    const h = { ...hero, phase: "fight", foe: "Briar Hound", enemyHp: 1, enemyMax: 30, burn: 1, gold: 0, region: 0, route: "Balanced" };
+    fight(h, "guard", sequence()); return h.gold;
+  };
+  assert.equal(killGold(at("luck", 9)), 8); assert.equal(killGold(at("luck", 10)), 10);
+});
+test("prestige offers three boons, applies all boons taken so far and rejects others", () => {
+  const won = (extra = {}) => ({ ...fresh("Scout", false), phase: "ending", campaignWon: true, ...extra });
+  const plain = fresh("Scout", true, 1, "Hard");
+  assert.deepEqual(boonOffer(won()).map((b) => b[0]), ["Heirloom", "Veteran", "Windfall"]);
+  assert.throws(() => prestigeHero(won(), "Apothecary"), /not on offer/);
+  const first = prestigeHero(won(), "Windfall");
+  assert.deepEqual(first.boons, ["Windfall"]); assert.equal(first.gold, plain.gold + 60);
+  validate(JSON.parse(JSON.stringify(first)));
+  const second = prestigeHero(won({ prestige: 1, boons: ["Windfall"] }), "Apothecary");
+  assert.deepEqual(second.boons, ["Windfall", "Apothecary"]);
+  assert.equal(second.gold, plain.gold + 60); assert.equal(second.potions, plain.potions + 4);
+  const heir = prestigeHero(won(), "Heirloom");
+  assert.equal(heir.bag.length, 1); assert.equal(heir.affixes.length, 1);
+  validate(JSON.parse(JSON.stringify(heir)));
+});
+test("Heart lantern and Aether current are strong enough to matter", () => {
+  assert.equal(powerByName.get("Heart lantern").amount, 12);
+  assert.equal(powerByName.get("Aether current").amount, 6);
 });

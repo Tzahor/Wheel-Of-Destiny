@@ -28,6 +28,8 @@ export function validate(data: unknown): State {
   if (!("lastAdventure" in data)) s = {...s,lastAdventure:""};
   if (!("earned" in data)) s = {...s,earned:[]};
   if (!("shopBought" in data)) s = {...s,shopBought:[]};
+  if (!("edge" in data)) s = {...s,edge:false};
+  if (!("boons" in data)) s = {...s,boons:[]};
   if (!("rematchWait" in data)) s = {...s,rematchWait:0};
   if (!("bossesDefeated" in data))
     s = { ...s, bossesDefeated: s.phase === "ending" ? 3 : s.region };

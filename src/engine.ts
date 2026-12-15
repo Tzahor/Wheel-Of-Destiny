@@ -26,7 +26,7 @@ import {
   finishThread,
   questCheck,
 } from "./threads.ts";
-import { attributes } from "./attributes.ts";
+import { attributes, hasPerk } from "./attributes.ts";
 import {
   paths,
   stages,
@@ -127,6 +127,10 @@ export interface State {
   earned: string[];
   // Counts for the current Merchant visit as "item:times" entries: each repeat costs 2 gold more, and only one relic is sold.
   shopBought: string[];
+  // A successful dodge gives the next Strike or Cast a guaranteed critical hit.
+  edge: boolean;
+  // Prestige boons taken so far; each prestige journey starts with all of them applied.
+  boons: string[];
   // Road Wheel spins left before a lost Sovereign rematch can be tried again.
   rematchWait: number;
 }
@@ -204,7 +208,7 @@ export function fresh(name = "Alden", creation = true, prestige = 0, difficulty:
     shards: 0,
     curse: 0,
     enchanted: false,
-    visited: [], earned: [], shopBought: [], rematchWait: 0,
+    visited: [], earned: [], shopBought: [], edge: false, boons: [], rematchWait: 0,
   };
 }
 export const finalBoss = "Sovereign of Ash";
@@ -341,7 +345,7 @@ export function wheel(s: State): Outcome[] {
     });
   return road;
 }
-export const potionHeal = (s: State) => Math.ceil(s.maxHp * 0.3);
+export const potionHeal = (s: State) => Math.ceil(s.maxHp * (hasPerk(s, "Lucky draught") ? 0.4 : 0.3));
 export function rematchReady(s: State) {
   return s.campaignWon && s.rematchGoal > 0 && s.rematchFights >= s.rematchGoal && !s.rematchWait;
 }
@@ -357,9 +361,29 @@ export function achievements(s: State) {
   ] as const).map(([name, now, how]) => ({ name, how, earned: now || s.earned.includes(name) }));
 }
 // A prestige journey restarts the hero but keeps its name, difficulty, permadeath choice, achievements and bestiary.
-export function prestigeHero(s: State): State {
+export const boons = [
+  ["Heirloom", "Start with a relic (a new one each time you take it)."],
+  ["Veteran", "Start with 2 extra skill points."],
+  ["Windfall", "Start with 60 extra gold."],
+  ["Apothecary", "Start with 4 extra healing potions."],
+  ["Moon-touched", "Start with 8 moon shards, enough to enchant your weapon at once."],
+  ["Star-touched", "Gain 2 permanent luck."],
+] as const;
+// Three boons are offered each prestige, rotating through the list.
+export const boonOffer = (s: State) => [0, 1, 2].map((k) => boons[(s.prestige * 3 + k) % boons.length]);
+export function prestigeHero(s: State, boon?: string): State {
   if (s.phase !== "ending" && !(s.campaignWon && s.phase === "road")) throw Error("Win the campaign first.");
+  if (boon && !boonOffer(s).some(([name]) => name === boon)) throw Error("That boon is not on offer.");
   const next = fresh(s.name, true, s.prestige + 1, s.difficulty);
+  next.boons = boon ? [...s.boons, boon] : [...s.boons];
+  for (const b of next.boons) {
+    if (b === "Heirloom") { const relic = relics.find((r) => !next.bag.includes(r)); if (relic) receive(next, relic); }
+    else if (b === "Veteran") next.skill += 2;
+    else if (b === "Windfall") next.gold += 60;
+    else if (b === "Apothecary") next.potions += 4;
+    else if (b === "Moon-touched") next.shards += 8;
+    else if (b === "Star-touched") next.luck += 2;
+  }
   next.permadeath = s.permadeath;
   next.earned = achievements(s).filter((a) => a.earned).map((a) => a.name);
   next.visited = [...s.visited];
@@ -524,6 +548,7 @@ function applySpin(s: State, outcome: Outcome, random: () => number) {
       s.region * 5 +
       s.prestige * 3);
     s.turn = s.cooldown = s.burn = s.summon = 0;
+    s.edge = false;
     if (!s.visited.includes(s.foe)) s.visited.push(s.foe);
     return;
   }
@@ -701,9 +726,10 @@ function buy(s: State, id: string, random: () => number) {
   s.shopBought = [...s.shopBought.filter(x => !x.startsWith(id + ":")), id + ":" + (bought(s, id) + 1)];
   return notice(s, title, "Spent " + price + " gold. " + detail, true);
 }
+export const castCost = (s: State) => hasPerk(s, "Arcane focus") ? 2 : 3;
 export function powerCost(s: State, control = 0) {
-  return (
-    3 -
+  return Math.max(1,
+    castCost(s) -
     (control >= 12 ? 2 : control >= 4 ? 1 : 0)
   );
 }
@@ -732,8 +758,8 @@ export function fight(s: State, action: string, random = Math.random) {
   if (action === "strike" || action === "magic") {
     const magic = action === "magic";
     if (magic && s.origin && !s.traits[9]) throw Error("No power learned.");
-    if (magic && s.mana < 3) throw Error("You need 3 mana.");
-    if (magic) s.mana -= 3;
+    if (magic && s.mana < castCost(s)) throw Error("You need " + castCost(s) + " mana.");
+    if (magic) s.mana -= castCost(s);
     // Strike aims with half of Attack so the D20 still matters; damage keeps all of it.
     const bonus = magic ? stats.magic : stats.attack;
     const aim = magic ? stats.magic : Math.floor(stats.attack / 2);
@@ -752,14 +778,16 @@ export function fight(s: State, action: string, random = Math.random) {
     );
     // A natural 1 to 3 always misses, so even the strongest hero can whiff. Spells never miss or graze:
     // the D20 only decides critical hits, which is what Cast trades its lower damage for.
-    const whiff = !magic && hit.raw <= 3;
-    const lands = magic || (!whiff && (hit.total >= defense || hit.raw === 20));
+    const edge = s.edge;
+    s.edge = false;
+    const crit = edge || hit.raw > 20 - stats.critical;
+    const whiff = !magic && !edge && hit.raw <= 3;
+    const lands = magic || edge || (!whiff && (hit.total >= defense || hit.raw === 20));
     damage =
       whiff
         ? 0
         : lands
-          ? dmg.total *
-            (hit.raw > 20 - stats.critical ? stats.criticalDamage : 1)
+          ? dmg.total * (crit ? stats.criticalDamage : 1)
           : 1;
     const full = enemyDamage(s.foe,magic ? "magic" : "physical",damage);
     damage = limit(full);
@@ -768,9 +796,9 @@ export function fight(s: State, action: string, random = Math.random) {
     // Plain outcome first; the dice stay in brackets for players who want them.
     const verb = magic ? "Your spell" : "Your strike";
     const outcome = whiff ? " misses" : lands
-      ? (hit.raw > 20 - stats.critical ? " lands a critical hit for " : magic ? " strikes true for " : " hits for ") + damage
+      ? (crit ? " lands a critical hit for " : magic ? " strikes true for " : " hits for ") + damage
       : " grazes for " + damage;
-    report = verb + outcome + " (" + (magic ? "crit roll: " + hit.text : "roll: " + hit.text + ", needed " + defense) + " · damage " + dmg.text + trimmed + ")";
+    report = verb + outcome + " (" + (magic ? "crit roll: " + hit.text : "roll: " + hit.text + ", needed " + defense) + " · damage " + dmg.text + (edge ? " · edge from your dodge" : "") + trimmed + ")";
     if (magic && damage) s.burn = 2;
     if (affix(s) === "Bloodbound") {
       selfCost = s.hp - Math.max(1, s.hp - 2);
@@ -843,8 +871,9 @@ export function fight(s: State, action: string, random = Math.random) {
     s.stamina -= 3;
     const roll = die(20, stats.dodge, stats.speed >= 13 ? 1 : 0, random);
     guard = roll.total >= 12 ? 30 : 2;
+    if (guard === 30) s.edge = true;
     report =
-      (guard === 30 ? "You dodge the next blow" : "Your dodge falters") + " (roll: " + roll.text + ", needed 12)";
+      (guard === 30 ? "You dodge the next blow and gain the edge: your next Strike or Cast is a critical hit" : "Your dodge falters") + " (roll: " + roll.text + ", needed 12)";
   } else if (action === "guard") {
     guard = 8;
     report = "Guard raised by 8 for this turn. Recovered " + Math.min(4,12-s.mana) + " mana and " + Math.min(3,10-s.stamina) + " stamina";
@@ -886,7 +915,7 @@ export function fight(s: State, action: string, random = Math.random) {
     s.shards++;
     s.prizes.push(isBoss(s.foe) ? "Guardian" : "Battle");
     questCheck(s, "Hound bounty");
-    const gold = 8 + s.region * 3 + (s.route === "Bold" ? 4 : 0);
+    const gold = Math.floor((8 + s.region * 3 + (s.route === "Bold" ? 4 : 0)) * (hasPerk(s, "Fortune's purse") ? 1.25 : 1));
     s.gold += gold;
     const reward = "Battle rewards: " + gold + " gold, 1 moon shard and 19 XP. " + (s.prizes.includes("Hound bounty") ? "Bounty complete: 16 extra gold, 2 shards and a second prize roll." : "Your prize wheel is ready.");
     xp(s, 19);
@@ -936,7 +965,7 @@ export function fight(s: State, action: string, random = Math.random) {
     0,
     power - guard - stats.armor - (heavy ? stats.resistance : 0),
   );
-  if (braced) incoming = Math.ceil(incoming * braceKeeps);
+  if (braced) incoming = Math.ceil(incoming * (hasPerk(s, "Iron brace") ? 0.2 : braceKeeps));
   const taken = Math.min(s.hp,incoming);
   s.hp -= taken;
   s.lastTaken = selfCost + taken;

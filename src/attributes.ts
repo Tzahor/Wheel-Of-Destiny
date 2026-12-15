@@ -2,7 +2,22 @@ import { weaponByName } from "./armory.ts";
 import { rolledStats } from "./origin.ts";
 import { affix, setBonus } from "./inventory.ts";
 import type { State } from "./engine.ts";
+// Skill perks unlock at 5 and 10 points in a skill (Blademastery, Star reading, Iron ward).
+export const perks = [
+  { skill: "power", at: 5, name: "Arcane focus", text: "Cast and powers cost 1 less mana." },
+  { skill: "power", at: 10, name: "Executioner", text: "+2 critical faces on your D20." },
+  { skill: "luck", at: 5, name: "Lucky draught", text: "Potions heal 40% of your health instead of 30%." },
+  { skill: "luck", at: 10, name: "Fortune's purse", text: "Battles pay 25% more gold." },
+  { skill: "wards", at: 5, name: "Stalwart", text: "Resistance +2 against heavy blows." },
+  { skill: "wards", at: 10, name: "Iron brace", text: "Bracing lets only 20% of a heavy blow through." },
+] as const;
+export const hasPerk = (s: State, name: (typeof perks)[number]["name"]) =>
+  perks.some((p) => p.name === name && s[p.skill] >= p.at);
 export function attributes(s: State) {
+  const a = baseAttributes(s);
+  return { ...a, critical: a.critical + (hasPerk(s, "Executioner") ? 2 : 0), resistance: a.resistance + (hasPerk(s, "Stalwart") ? 2 : 0) };
+}
+function baseAttributes(s: State) {
   if (s.origin) {
     const r = rolledStats(s.rolls,s.weaknessCleared,s.prestige),
       weapon = s.traits[7];
