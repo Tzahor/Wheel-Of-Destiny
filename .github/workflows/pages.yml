@@ -15,6 +15,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung test must not hold the deploy for hours
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

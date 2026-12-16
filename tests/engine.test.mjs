@@ -1209,11 +1209,11 @@ test("the ladder stops taking new heroes when full but still updates existing on
   assert.equal((await send(db, "PUT", hero, { Authorization: "Bearer " + "c".repeat(32) })).status, 507, "a new hero is refused");
 });
 // A timeout keeps a server that cannot start from stalling the deploy for hours.
-test("cloud saves keep non-English names intact when an upload arrives in pieces", { timeout: 30000 }, async () => {
+test("cloud saves keep non-English names intact when an upload arrives in pieces", { timeout: 30000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "destiny-saves-"));
-  const server = spawn(process.execPath, ["--no-warnings", "--experimental-strip-types", "scripts/server.mjs"], { env: { ...process.env, PORT: "4791", SAVE_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] });
+  const server = spawn(process.execPath, ["--no-warnings", "--experimental-strip-types", "scripts/server.mjs"], { env: { ...process.env, PORT: "4791", SAVE_DIR: dir }, stdio: ["ignore", "pipe", "inherit"], signal: t.signal });
   try {
-    await once(server.stdout, "data");
+    await once(server.stdout, "data", { signal: t.signal });
     const state = { ...fresh(), name: "שלום" };
     const body = Buffer.from(JSON.stringify({ revision: 0, state }));
     const cut = body.indexOf(Buffer.from("שלום")) + 1; // inside the first letter
@@ -1224,8 +1224,8 @@ test("cloud saves keep non-English names intact when an upload arrives in pieces
     socket.write(body.subarray(0, cut));
     await new Promise((r) => setTimeout(r, 150));
     socket.end(body.subarray(cut));
-    await once(socket, "close");
+    await once(socket, "close", { signal: t.signal });
     const saved = await (await fetch("http://127.0.0.1:4791/api/saves/1", { headers: { Authorization: "Bearer " + key } })).json();
     assert.equal(saved.state.name, "שלום");
-  } finally { server.kill(); await once(server, "exit"); rmSync(dir, { recursive: true, force: true }); }
+  } finally { server.kill(); if (server.exitCode === null) await once(server, "exit").catch(() => {}); rmSync(dir, { recursive: true, force: true }); }
 });
