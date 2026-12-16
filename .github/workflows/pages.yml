@@ -27,8 +27,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # Build once. A relative base lets the game run from the /Wheel-Of-Destiny/ subfolder, and the browser
+      # tests run against these exact files, which are the ones deployed below.
+      - run: npx tsc --noEmit && npx vite build --base ./ && node scripts/cache.mjs
       # The browser tests run the real game in Chromium, Firefox and WebKit, so a broken screen never ships.
-      - run: npm run build
       - run: npx playwright-core install --with-deps chromium firefox webkit
       - run: |
           set -o pipefail
@@ -38,8 +40,6 @@ jobs:
       # Failure lines become public annotations on the run, so the cause is readable without signing in.
       - if: failure()
         run: (grep -m8 -iE "error|assert|expected|actual|timeout" e2e.log || tail -n 5 e2e.log) | sed 's/^/::error::/'
-      # A relative base lets the game run from the /Wheel-Of-Destiny/ subfolder.
-      - run: npx tsc --noEmit && npx vite build --base ./ && node scripts/cache.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

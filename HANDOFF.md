@@ -30,7 +30,7 @@ The owner plays on a Galaxy S25 Ultra through the installed web app called **Des
 - Version 22 is live (`index-CGzsLMjB.js`), published by Codex on 2026-12-14.
 
 ### GitHub Pages (set up in Version 24, replaces the Codex step once enabled)
-- `.github/workflows/pages.yml` runs on every push to `main`: `npm ci`, `npm test`, then a build with `--base ./` (the game lives in the `/Wheel-Of-Destiny/` subfolder), then publishes `dist/` to Pages. A failing test stops the publish.
+- `.github/workflows/pages.yml` runs on every push to `main`: `npm ci`, `npm test`, then one build with `--base ./` (the game lives in the `/Wheel-Of-Destiny/` subfolder), then the browser suite (Chromium, Firefox, WebKit) against that same build, then publishes that `dist/` to Pages. A failing test stops the publish.
 - One-time owner setup: repository Settings, Pages, Build and deployment, Source = **GitHub Actions**. The repository must be public on the free plan.
 - Live address: `https://tzahor.github.io/Wheel-Of-Destiny/` (confirm after the first run).
 - Every release afterwards: commit, ask the owner, `git push`. Watch the run under the repository's Actions tab (a few minutes, since it also runs the browser tests). Players get the existing in-game update flow (`src/updates.ts`: the service worker installs, a "Maintenance in progress" dialog shows, the page reloads).
