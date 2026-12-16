@@ -438,10 +438,12 @@ try {
   const dev = await browser.newPage({ reducedMotion: "reduce" });
   await dev.addInitScript((hash) => localStorage.setItem("fate-dev", hash), devHash);
   await dev.goto(url);
-  const before = await dev.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => k.startsWith("fatebound"))));
   await dev.locator('header [data-act="open:Settings"]').click();
   await dev.locator("details.dev summary").click();
   await click("open:Developer tools", dev);
+  // The app writes the first save after an async lock at load, so wait for it before taking the snapshot.
+  await dev.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("fatebound")));
+  const before = await dev.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => k.startsWith("fatebound"))));
   await dev.locator("#dev-wheel").selectOption({ label: "Weapon type" });
   await click("dev-spin:10", dev);
   assert.match(await dev.locator("#panel").innerText(), /10 spins on this wheel/);
