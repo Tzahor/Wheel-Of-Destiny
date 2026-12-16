@@ -4,6 +4,14 @@ import { powerByName } from "../src/armory.ts";
 import { enemyDamage } from "../src/enemies.ts";
 import { register, rankings } from "../src/ladder.ts";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawn } from "node:child_process";
+import net from "node:net";
+import { once } from "node:events";
+import { leaderboard } from "../server/leaderboard.mjs";
 import assert from "node:assert/strict";
 import { manage, receive, affix } from "../src/inventory.ts";
 import {
@@ -1165,4 +1173,58 @@ test("battle button damage ranges match what Cast really deals against weak, res
   const boss = { ...fresh("Scout", false), phase: "fight", foe: "The Hollow Warden", enemyHp: 40, enemyMax: 40, difficulty: "Hard" };
   assert.deepEqual(foeDamageRange(boss, "physical", 1, 500), [1, 12], "boss hit cap applies");
   assert.deepEqual(foeDamageRange({ ...boss, enemyHp: 5 }, "physical", 8, 20), [5, 5], "never more than the health left");
+});
+
+function ladderDb() {
+  const database = new DatabaseSync(":memory:");
+  for (const f of ["0000_late_rocket_racer.sql", "0001_old_the_initiative.sql"]) database.exec(readFileSync("drizzle/" + f, "utf8"));
+  return { prepare(sql) { const q = database.prepare(sql); return { bind: (...a) => ({ all: () => ({ results: q.all(...a) }), run: () => q.run(...a) }) }; } };
+}
+const hero = { name: "Test", race: "Human", level: 3, wins: 2, score: 400 };
+const send = (db, method, body, headers = {}) => leaderboard(new Request("http://x/api/ladder", {
+  method, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+  headers: { "Content-Type": "application/json", Authorization: "Bearer " + "a".repeat(32), ...headers } }), db);
+test("the ladder endpoint refuses bad input and only the owner can delete", async () => {
+  const db = ladderDb();
+  assert.equal((await send(db, "PUT", hero)).status, 200);
+  assert.equal((await send(db, "PUT", hero, { Authorization: "" })).status, 401);
+  assert.equal((await send(db, "PUT", hero, { "Content-Type": "text/plain" })).status, 415);
+  assert.equal((await send(db, "PUT", "x".repeat(96001))).status, 413);
+  assert.equal((await send(db, "PUT", "{nope")).status, 400);
+  assert.equal((await send(db, "PUT", { ...hero, score: -1 })).status, 400);
+  assert.equal((await send(db, "PUT", { ...hero, level: 0 })).status, 400);
+  assert.equal((await send(db, "PUT", { ...hero, portrait: "data:text/html;base64,PHNjcmlwdD4=" })).status, 400);
+  assert.equal((await send(db, "PUT", { ...hero, portrait: "data:image/jpeg;base64,/9j/AAAA" })).status, 200);
+  assert.equal((await send(db, "DELETE", undefined, { Authorization: "Bearer " + "b".repeat(32) })).status, 200);
+  assert.equal((await (await leaderboard(new Request("http://x/api/ladder"), db)).json()).entries.length, 1, "another key removes nothing");
+  assert.equal((await send(db, "DELETE")).status, 200);
+  assert.equal((await (await leaderboard(new Request("http://x/api/ladder"), db)).json()).entries.length, 0);
+});
+test("the ladder stops taking new heroes when full but still updates existing ones", async () => {
+  const db = ladderDb();
+  assert.equal((await send(db, "PUT", hero)).status, 200);
+  const insert = db.prepare("INSERT INTO character_ladder(owner,name,race,level,wins,score,portrait) VALUES(?,?,?,?,?,?,?)");
+  for (let i = 0; i < 4999; i++) insert.bind("o" + i, "n", "Human", 1, 0, 1, null).run();
+  assert.equal((await send(db, "PUT", { ...hero, score: 500 })).status, 200, "an existing hero can still update");
+  assert.equal((await send(db, "PUT", hero, { Authorization: "Bearer " + "c".repeat(32) })).status, 507, "a new hero is refused");
+});
+test("cloud saves keep non-English names intact when an upload arrives in pieces", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "destiny-saves-"));
+  const server = spawn(process.execPath, ["--no-warnings", "--experimental-strip-types", "scripts/server.mjs"], { env: { ...process.env, PORT: "4791", SAVE_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] });
+  try {
+    await once(server.stdout, "data");
+    const state = { ...fresh(), name: "שלום" };
+    const body = Buffer.from(JSON.stringify({ revision: 0, state }));
+    const cut = body.indexOf(Buffer.from("שלום")) + 1; // inside the first letter
+    const key = "a".repeat(48);
+    const socket = net.connect(4791, "127.0.0.1");
+    socket.resume();
+    socket.write("PUT /api/saves/1 HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer " + key + "\r\nContent-Type: application/json\r\nContent-Length: " + body.length + "\r\nConnection: close\r\n\r\n");
+    socket.write(body.subarray(0, cut));
+    await new Promise((r) => setTimeout(r, 150));
+    socket.end(body.subarray(cut));
+    await once(socket, "close");
+    const saved = await (await fetch("http://127.0.0.1:4791/api/saves/1", { headers: { Authorization: "Bearer " + key } })).json();
+    assert.equal(saved.state.name, "שלום");
+  } finally { server.kill(); await once(server, "exit"); rmSync(dir, { recursive: true, force: true }); }
 });

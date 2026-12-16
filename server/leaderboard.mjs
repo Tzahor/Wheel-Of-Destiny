@@ -1,3 +1,5 @@
+// Row cap for the public ladder.
+const maxRows = 5000;
 const json = (body,status=200) => Response.json(body,{status,headers:{"Cache-Control":"no-store"}});
 export async function leaderboard(request, db) {
   const url = new URL(request.url);
@@ -35,6 +37,9 @@ export async function leaderboard(request, db) {
   const portrait=entry.portrait ?? null;
   if (portrait !== null && (typeof portrait!=="string" || portrait.length>90000 ||
       !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(portrait))) return json({},400);
+  // Scores come from the client, so keep the table bounded: a new hero is refused once the ladder is full.
+  const known = (await db.prepare("SELECT 1 AS found FROM character_ladder WHERE owner=?").bind(owner).all()).results.length;
+  if (!known && (await db.prepare("SELECT COUNT(*) AS n FROM character_ladder").bind().all()).results[0].n >= maxRows) return json({},507);
   await db.prepare("INSERT INTO character_ladder(owner,name,race,level,wins,score,portrait) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner) DO UPDATE SET name=excluded.name,race=excluded.race,level=excluded.level,wins=excluded.wins,score=excluded.score,portrait=COALESCE(excluded.portrait,character_ladder.portrait)")
     .bind(owner,entry.name.trim(),entry.race.trim(),entry.level,entry.wins,entry.score,portrait).run();
   return json({published:true});

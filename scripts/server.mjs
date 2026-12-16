@@ -13,6 +13,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { validate } from "../src/save.ts";
+// Nobody can fill the disk with anonymous saves: a new save is refused once this many files exist.
+const maxFiles = 5000;
 const root = path.resolve("dist"),
   data = path.resolve(process.env.SAVE_DIR || ".cloud-saves");
 mkdirSync(data, { recursive: true });
@@ -77,6 +79,7 @@ http
             : json(404, {});
         if (req.method !== "PUT") return json(405, {});
         let body = "";
+        req.setEncoding("utf8"); // decode whole characters even when a multi-byte one is split across chunks
         for await (const chunk of req) {
           body += chunk;
           if (body.length > 60000) return json(413, {});
@@ -87,6 +90,7 @@ http
           ? JSON.parse(readFileSync(file))
           : null;
         if (input.revision !== (previous?.revision || 0)) return json(409, {});
+        if (!previous && readdirSync(data).length >= maxFiles) return json(507, {});
         const record = { revision: input.revision + 1, state };
         const temp = file + randomUUID();
         writeFileSync(temp, JSON.stringify(record));

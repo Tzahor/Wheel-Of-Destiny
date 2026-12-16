@@ -40,6 +40,7 @@ import {
   type Route,
 } from "./content.ts";
 import { select, spans, landing } from "./wheel.ts";
+import { createSync } from "./sync.ts";
 import { checkDevPassword, devHash, devUnlocked } from "./devlock.ts";
 import type { Outcome } from "./content.ts";
 import { dial } from "./dial.ts";
@@ -174,63 +175,10 @@ function persist() {
   rememberSlot();
   queueCloud();
 }
-let syncChain = Promise.resolve();
-function queueCloud() {
-  const id = slot,
-    code = localStorage.getItem("sync-code-" + id);
-  if (!code) return;
-  const snapshot = structuredClone(s);
-  localStorage.setItem("cloud-dirty-" + id, JSON.stringify(snapshot));
-  syncChain = syncChain
-    .then(() => lock("cloud-" + id, async () => {
-      if (localStorage.getItem("sync-code-" + id) !== code ||
-          localStorage.getItem("cloud-dirty-" + id) !== JSON.stringify(snapshot)) return;
-      const k = "sync-rev-" + id;
-      const result = await remote(
-        code,
-        id,
-        snapshot,
-        Number(localStorage.getItem(k)) || 0,
-      );
-      localStorage.setItem(k, String(result!.revision));
-      if (
-        localStorage.getItem("cloud-dirty-" + id) === JSON.stringify(snapshot)
-      )
-        localStorage.removeItem("cloud-dirty-" + id);
-    }))
-    .catch((e) => flash(problem(e)));
-}
-async function pullCloud() {
-  const id = slot,
-    code = localStorage.getItem("sync-code-" + id);
-  if (!code || busy || broken) return;
-  await syncChain;
-  const result = await remote(code, id);
-  if (
-    slot === id &&
-    result &&
-    result.revision === Number(localStorage.getItem("sync-rev-" + id)) &&
-    localStorage.getItem("cloud-dirty-" + id)
-  ) {
-    queueCloud();
-    return;
-  }
-  if (
-    slot === id &&
-    !busy &&
-    result &&
-    result.revision > Number(localStorage.getItem("sync-rev-" + id) || 0)
-  ) {
-    if (localStorage.getItem("cloud-dirty-" + id))
-      return flash("Cloud changes available. Open Save slots to resolve.");
-    s = result.state;
-    save(slot, s);
-    rememberSlot();
-    localStorage.setItem("sync-rev-" + id, String(result.revision));
-    render();
-    flash("Adventure restored from cloud.");
-  }
-}
+const { queueCloud, pullCloud, settled } = createSync({
+  slot: () => slot, state: () => s, setState: (next) => { s = next; },
+  busy: () => busy, broken: () => broken, lock, flash, problem, remember: rememberSlot, render,
+});
 function rematchProgress() {
   if (s.phase === "ending" || s.resume === "ending") return "The Sovereign of Ash is defeated.";
   if (rematchReady(s)) return "The Sovereign of Ash has returned for a rematch.";
@@ -1514,7 +1462,7 @@ async function act(a: string) {
       show(screen);
       return;
     }
-    await syncChain;
+    await settled();
     const code =
       arg === "create"
         ? newCode()

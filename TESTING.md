@@ -4,7 +4,7 @@ Use Node.js 24+ and run `npm ci`, `npm test`, `npm run build`, then `npm run tes
 
 ## Executed on Windows
 - TypeScript strict checking and Vite production build passed.
-- Fifteen Node tests passed. Coverage includes seven die types, advantage/disadvantage, normalized wedges and boundary landings, 100,000 seeded draws, a three-second sampling budget, conditional odds, character creation, guardians, progression, side wheels, crafting, selling, affixes, save validation and backup recovery.
+- The Node tests in tests/engine.test.mjs pass (run `npm test` for the current count). Coverage includes seven die types, advantage/disadvantage, normalized wedges and boundary landings, 100,000 seeded draws, a three-second sampling budget, conditional odds, character creation, guardians, progression, side wheels, crafting, selling, affixes, save validation and backup recovery.
 - Two hundred seeded campaigns reached the ending with validated state after each transition. This checks state consistency under one simple training and combat policy. It does not measure player enjoyment or difficulty across all builds.
 - Playwright drove Edge at 1440 × 960 and a 390 × 844 touch viewport. It inspected the actual SVG wedge under the pointer, attempted duplicate spins, reloaded during animation, exported and reimported JSON, and verified persistence.
 - A separate browser context restored a cloud snapshot. The server rejected a stale remote write with HTTP 409.

@@ -45,7 +45,7 @@ try {
   browser = await chromium.launch(
     process.env.BROWSER_PATH
       ? { executablePath: process.env.BROWSER_PATH }
-      : { channel: "msedge" },
+      : { channel: process.env.BROWSER_CHANNEL || "msedge" }, // CI sets BROWSER_CHANNEL=chromium
   );
   // Result popups are the default flow under test; the quick-results setting is on by default, so start every context with it off unless a test saves its own settings.
   const popupsOn = () => { if (!localStorage.getItem("fate-settings")) localStorage.setItem("fate-settings", JSON.stringify({ quick: false })); };
