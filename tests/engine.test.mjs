@@ -1208,7 +1208,8 @@ test("the ladder stops taking new heroes when full but still updates existing on
   assert.equal((await send(db, "PUT", { ...hero, score: 500 })).status, 200, "an existing hero can still update");
   assert.equal((await send(db, "PUT", hero, { Authorization: "Bearer " + "c".repeat(32) })).status, 507, "a new hero is refused");
 });
-test("cloud saves keep non-English names intact when an upload arrives in pieces", async () => {
+// A timeout keeps a server that cannot start from stalling the deploy for hours.
+test("cloud saves keep non-English names intact when an upload arrives in pieces", { timeout: 30000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "destiny-saves-"));
   const server = spawn(process.execPath, ["--no-warnings", "--experimental-strip-types", "scripts/server.mjs"], { env: { ...process.env, PORT: "4791", SAVE_DIR: dir }, stdio: ["ignore", "pipe", "inherit"] });
   try {

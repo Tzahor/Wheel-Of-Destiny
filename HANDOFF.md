@@ -33,7 +33,7 @@ The owner plays on a Galaxy S25 Ultra through the installed web app called **Des
 - `.github/workflows/pages.yml` runs on every push to `main`: `npm ci`, `npm test`, then a build with `--base ./` (the game lives in the `/Wheel-Of-Destiny/` subfolder), then publishes `dist/` to Pages. A failing test stops the publish.
 - One-time owner setup: repository Settings, Pages, Build and deployment, Source = **GitHub Actions**. The repository must be public on the free plan.
 - Live address: `https://tzahor.github.io/Wheel-Of-Destiny/` (confirm after the first run).
-- Every release afterwards: commit, ask the owner, `git push`. Watch the run under the repository's Actions tab (about 1 to 2 minutes). Players get the existing in-game update flow (`src/updates.ts`: the service worker installs, a "Maintenance in progress" dialog shows, the page reloads).
+- Every release afterwards: commit, ask the owner, `git push`. Watch the run under the repository's Actions tab (a few minutes, since it also runs the browser tests). Players get the existing in-game update flow (`src/updates.ts`: the service worker installs, a "Maintenance in progress" dialog shows, the page reloads).
 - Pages serves files with a 10-minute cache, so a new release can take up to about 10 minutes after the run turns green to reach a phone. The update worker (`scripts/cache.mjs`) finds the game's own folder from its address, so the reload after an update works in a subfolder (checked in Edge with an old build that hung on the "Maintenance in progress" box and the fixed build that reloaded).
 - Pages is static hosting: there is no server, so the global ranking ladder and cloud save restore (`/api/...`) do not work there; the game reports "Couldn't reach the leaderboard" and keeps saving on the device. A new address also has its own browser storage, so move heroes once with Export/Import in Save slots.
 
@@ -57,7 +57,7 @@ For quick phone tests without Codex. It has no offline play and its saves are se
 
 - Vite + TypeScript PWA, no framework. UI is HTML strings in `src/main.ts` (`btn()`, `row()`, `stat()`, `esc()`, `prose()`, dialogs via `show(page)`, actions via `data-act`). Pure game rules live in `src/engine.ts` and friends.
 - Saves: localStorage `fatebound-v1-<slot>`, validated and migrated in `src/save.ts`. **Every new State field needs a default in `save.ts` for old saves** (see `earned`, `rematchWait`).
-- Checks for any gameplay change (AGENTS.md): `npm test` (63 engine tests), `npm run build`, `npm run test:e2e` (Edge + Firefox + WebKit via playwright-core). Record milestones in `PROGRESS.md` and player-facing changes in `CHANGELOG.md` (Version 27 section).
+- Checks for any gameplay change (AGENTS.md): `npm test` (the engine tests), `npm run build`, `npm run test:e2e` (Edge + Firefox + WebKit via playwright-core). Record milestones in `PROGRESS.md` and player-facing changes in `CHANGELOG.md` (Version 27 section).
 - Balance: `node --experimental-strip-types scripts/simulate.mjs [campaigns] [seed]` plays whole campaigns through the engine with several player policies (env `DIFF=Hard,Brutal` and `POL=naive,smart` filter). Read the GAP between `naive` (strike, drink under 40% HP) and `smart` (guard on the telegraph, heal on a safe turn): if it is near zero, defense does not matter.
 - **Line endings:** most files are CRLF (`engine.ts`, `content.ts`, `origin.ts`, `style.css`, `tests/*.mjs`, `CHANGELOG.md`, ...); `src/main.ts` and `PROGRESS.md` are LF. Git Bash `sed -i` silently strips CRLF. Edit with the Edit tool or Python using `newline=''`.
 
